@@ -5,6 +5,49 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-11-30
+
+### Fixed
+
+- The background expiration timer no longer keeps a Node.js process alive (it is now `unref`'d).
+- LRU eviction, `resize()` and `maxMemory` eviction now follow real access order; entries read
+  within the same millisecond were previously evicted as if never accessed.
+- Concurrent async `getOrSet()`/`memoize()` calls for the same key share one factory call instead
+  of running it once per caller (cache stampede). A rejection is shared and not cached.
+- Stale-while-revalidate: a revalidated entry is fresh again (it previously stayed stale forever and
+  refetched on every read), and concurrent stale reads start only one background revalidation.
+- The documented `revalidateTime` option is now applied as the default expiry.
+- The documented `storage` / `storageKey` options were ignored. Entries are now written through to
+  the storage backend and loaded by new cache instances; expired and corrupt stored entries are
+  dropped.
+- Plugin `afterGet` hooks now run on misses, so the tiered plugin serves and promotes L2 values and
+  the logging plugin reports misses.
+- `memoize()` without a key generator no longer shares results between different memoized functions
+  or between arguments such as `'1'` and `1`, or `('a:b')` and `('a', 'b')`.
+- The compression plugin no longer corrupts strings that contain `\u0001`.
+- `prune()` no longer counts entries a plugin refused to delete.
+- `maxMemory` no longer counts the value being replaced or evicts the key being updated.
+- `touch()` keeps the configured stale window after an entry has been updated.
+- `CacheProvider` is typed with `ReactElement` instead of the global `JSX` namespace (removed in
+  React 19 types).
+
+### Added
+
+- `cache.ready()` resolves once entries from an asynchronous storage backend are loaded.
+- `onStorageError` option and `StorageErrorContext` type for storage failure reporting.
+- `CacheEntry.staleTime` records the stale window of an entry.
+- `./package.json` export, CI workflow (Node 18–24) and a manual publish workflow.
+- Package verification script (`npm run test:package`) that installs the packed archive and checks
+  ESM, CommonJS and NodeNext type resolution for every entry point.
+
+### Changed
+
+- `npm test` runs once (`vitest run`); `test:watch` runs in watch mode.
+- Lint and typecheck now cover the tests; `prepublishOnly` runs lint, typecheck, coverage, build
+  and the package check.
+- `package-lock.json` is committed so CI can use `npm ci`.
+- Repository and issue URLs use the GitHub repository's casing (`ersinkoc/CacheKeeper`).
+
 ## [1.0.0] - 2025-12-29
 
 ### Added

@@ -20,6 +20,7 @@ export interface CompressionPluginOptions {
 // Simple LZ-based compression implementation
 // This is a basic implementation for demonstration - in production you might want to use a library
 const COMPRESSION_MARKER = '\u0000LZ\u0000'
+const RUN_MARKER = '\u0001'
 
 /**
  * Simple LZ compression (Run-Length Encoding variant)
@@ -31,15 +32,17 @@ function compress(input: string): string {
   let i = 0
 
   while (i < input.length) {
-    const char = input[i]!
+    const char = input.charAt(i)
     let count = 1
 
     while (i + count < input.length && input[i + count] === char && count < 255) {
       count++
     }
 
-    if (count > 3) {
-      output += `\u0001${String.fromCharCode(count)}${char}`
+    // The run marker itself is always run-encoded so decompression cannot
+    // mistake a literal \u0001 in the input for the start of a run.
+    if (count > 3 || char === RUN_MARKER) {
+      output += `${RUN_MARKER}${String.fromCharCode(count)}${char}`
     } else {
       output += char.repeat(count)
     }
@@ -67,7 +70,7 @@ function decompress(input: string): string {
   let i = 0
 
   while (i < compressed.length) {
-    if (compressed[i] === '\u0001') {
+    if (compressed[i] === RUN_MARKER) {
       const count = compressed.charCodeAt(i + 1)
       const char = compressed[i + 2] ?? ''
       output += char.repeat(count)

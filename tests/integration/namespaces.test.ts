@@ -87,7 +87,7 @@ describe('Namespace Integration', () => {
     });
 
     it('should respect TTL within namespace', () => {
-      const cache = createCache({ maxSize: 1000, defaultTTL: 10000 });
+      const cache = createCache({ maxSize: 1000, ttl: 10000 });
       const ns = cache.namespace('ttl-test');
 
       ns.set('default-ttl', 'value');

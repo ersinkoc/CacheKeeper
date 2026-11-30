@@ -26,6 +26,7 @@ describe('TTL Strategy', () => {
   const context: EvictionContext = {
     currentSize: 3,
     maxSize: 3,
+    currentMemory: 0,
   }
 
   describe('TTLStrategy class', () => {

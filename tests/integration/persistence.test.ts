@@ -88,7 +88,7 @@ describe('Persistence Integration', () => {
     });
 
     it('should persist data to localStorage', () => {
-      const storage = createLocalStorage({ prefix: 'test:' });
+      const storage = createLocalStorage('test:');
       const cache = createCache({ maxSize: 100, storage });
 
       cache.set('user', { id: 1, name: 'Alice' });
@@ -98,7 +98,7 @@ describe('Persistence Integration', () => {
     });
 
     it('should use prefix for all keys', () => {
-      const storage = createLocalStorage({ prefix: 'myapp:' });
+      const storage = createLocalStorage('myapp:');
       const cache = createCache({ maxSize: 100, storage });
 
       cache.set('key1', 'value1');
@@ -109,7 +109,7 @@ describe('Persistence Integration', () => {
     });
 
     it('should handle serialization correctly', () => {
-      const storage = createLocalStorage({ prefix: 'test:' });
+      const storage = createLocalStorage('test:');
       const cache = createCache({ maxSize: 100, storage });
 
       const data = {
@@ -124,7 +124,7 @@ describe('Persistence Integration', () => {
     });
 
     it('should handle deletion correctly', () => {
-      const storage = createLocalStorage({ prefix: 'test:' });
+      const storage = createLocalStorage('test:');
       const cache = createCache({ maxSize: 100, storage });
 
       cache.set('key', 'value');
@@ -149,7 +149,7 @@ describe('Persistence Integration', () => {
     });
 
     it('should persist data to sessionStorage', () => {
-      const storage = createSessionStorage({ prefix: 'session:' });
+      const storage = createSessionStorage('session:');
       const cache = createCache({ maxSize: 100, storage });
 
       cache.set('token', 'abc123');
@@ -159,7 +159,7 @@ describe('Persistence Integration', () => {
     });
 
     it('should clear all prefixed keys on cache clear', () => {
-      const storage = createSessionStorage({ prefix: 'app:' });
+      const storage = createSessionStorage('app:');
       const cache = createCache({ maxSize: 100, storage });
 
       cache.set('key1', 'value1');
@@ -181,9 +181,9 @@ describe('Persistence Integration', () => {
 
       const dump = cache.dump();
 
-      expect(dump).toHaveLength(3);
-      expect(dump.find((e) => e.key === 'user:1')?.value).toEqual({ id: 1, name: 'Alice' });
-      expect(dump.find((e) => e.key === 'config')?.value).toEqual({ theme: 'dark' });
+      expect(dump.entries).toHaveLength(3);
+      expect(dump.entries.find((e) => e.key === 'user:1')?.value).toEqual({ id: 1, name: 'Alice' });
+      expect(dump.entries.find((e) => e.key === 'config')?.value).toEqual({ theme: 'dark' });
     });
 
     it('should restore cache state from dump', () => {
@@ -206,7 +206,7 @@ describe('Persistence Integration', () => {
     it('should handle TTL during restore', () => {
       vi.useFakeTimers();
 
-      const cache1 = createCache({ maxSize: 100, defaultTTL: 10000 });
+      const cache1 = createCache({ maxSize: 100, ttl: 10000 });
       cache1.set('short', 'value', { ttl: 5000 });
       cache1.set('long', 'value', { ttl: 20000 });
 

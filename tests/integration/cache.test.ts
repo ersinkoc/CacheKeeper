@@ -9,7 +9,7 @@ import { createCache } from '../../src';
 describe('Cache Integration', () => {
   describe('Complete CRUD Workflow', () => {
     it('should handle full lifecycle of cache entries', () => {
-      const cache = createCache({ maxSize: 100, defaultTTL: 60000 });
+      const cache = createCache({ maxSize: 100, ttl: 60000 });
 
       cache.set('user:1', { id: 1, name: 'Alice', email: 'alice@test.com' });
       cache.set('user:2', { id: 2, name: 'Bob', email: 'bob@test.com' });
@@ -122,7 +122,7 @@ describe('Cache Integration', () => {
     });
 
     it('should expire items based on TTL', () => {
-      const cache = createCache({ maxSize: 100, defaultTTL: 5000 });
+      const cache = createCache({ maxSize: 100, ttl: 5000 });
 
       cache.set('item1', 'value1');
       cache.set('item2', 'value2', { ttl: 10000 });
@@ -145,14 +145,14 @@ describe('Cache Integration', () => {
     });
 
     it('should extend TTL with touch', () => {
-      const cache = createCache({ maxSize: 100, defaultTTL: 5000 });
+      const cache = createCache({ maxSize: 100, ttl: 5000 });
 
       cache.set('item', 'value');
 
       vi.advanceTimersByTime(4000);
       expect(cache.get('item')).toBe('value');
 
-      cache.touch('item', 10000);
+      cache.touch('item');
 
       vi.advanceTimersByTime(4000);
       expect(cache.get('item')).toBe('value');
@@ -304,7 +304,7 @@ describe('Cache Integration', () => {
       cache1.set('config', { theme: 'dark' });
 
       const dump = cache1.dump();
-      expect(dump.length).toBe(3);
+      expect(dump.entries.length).toBe(3);
 
       const cache2 = createCache({ maxSize: 100 });
       cache2.restore(dump);

@@ -124,6 +124,10 @@ const cache = createCache({
 const data = await cache.getOrSet('api:data', fetchData)
 ```
 
+Concurrent `getOrSet` (and `memoize`) calls for the same key share a single
+in-flight factory call, and a stale entry triggers at most one background
+revalidation at a time.
+
 ## React Integration
 
 ```tsx
@@ -199,6 +203,24 @@ const idbCache = createCache({
 })
 ```
 
+With a persistent backend every write, delete, eviction and expiration is written
+through to storage, and a new cache created with the same storage loads the
+entries that have not expired. Synchronous backends (`local`, `session`, memory
+adapters) are loaded before `createCache` returns; asynchronous ones such as
+IndexedDB load in the background, so wait for `ready()` before reading:
+
+```typescript
+const idbCache = createCache({ storage: indexedDBStorage() })
+await idbCache.ready()
+```
+
+Values are stored with the configured `serializer` (JSON by default, so `Date`,
+`Map` and similar values need a custom serializer to round-trip). Storage
+failures never break the in-memory cache; they are reported to
+`onStorageError(error, { operation, key })`, or `console.warn` by default.
+`destroy()` releases the instance but keeps persisted entries; `clear()` removes
+them.
+
 ## Plugins
 
 ```typescript
@@ -239,7 +261,8 @@ const cache = createCache({
   ttl: 300000,         // Default TTL in ms
   checkInterval: 60000, // Expiration check interval
   storage: 'memory',   // 'memory' | 'local' | 'session' | StorageAdapter
-  storageKey: 'cache', // Prefix for storage keys
+  storageKey: 'cache', // Prefix for storage keys ('cache:' by default)
+  onStorageError: (error, { operation, key }) => {}, // Storage failure handler
   plugins: [],         // Array of plugins
 })
 ```
@@ -263,6 +286,8 @@ const cache = createCache({
 | `getStats()` | Get statistics |
 | `dump()` | Export cache state |
 | `restore(dump)` | Import cache state |
+| `ready()` | Resolves once persisted entries are loaded |
+| `destroy()` | Stop timers and release the instance |
 
 ## TypeScript Support
 

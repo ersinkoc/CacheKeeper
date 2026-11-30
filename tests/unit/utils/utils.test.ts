@@ -182,10 +182,22 @@ describe('Utils', () => {
     })
 
     it('should generate key from args', () => {
-      expect(generateKeyFromArgs(['a', 'b', 'c'])).toBe('a:b:c')
-      expect(generateKeyFromArgs([1, 2, 3])).toBe('1:2:3')
-      expect(generateKeyFromArgs([null, undefined])).toBe('null:undefined')
+      expect(generateKeyFromArgs(['a', 'b', 'c'])).toBe('"a","b","c"')
+      expect(generateKeyFromArgs([1, 2, 3])).toBe('1,2,3')
+      expect(generateKeyFromArgs([null, undefined])).toBe('null,undefined')
       expect(generateKeyFromArgs([{ key: 'value' }])).toBe('{"key":"value"}')
+      expect(generateKeyFromArgs([])).toBe('')
+      expect(generateKeyFromArgs([10n, true, Symbol('s')])).toBe('10n,true,Symbol(s)')
+      expect(generateKeyFromArgs([() => 1])).toBe('[object Function]')
+    })
+
+    it('should keep argument types and boundaries distinct', () => {
+      expect(generateKeyFromArgs(['1'])).not.toBe(generateKeyFromArgs([1]))
+      expect(generateKeyFromArgs(['a:b'])).not.toBe(generateKeyFromArgs(['a', 'b']))
+      expect(generateKeyFromArgs(['a,b'])).not.toBe(generateKeyFromArgs(['a', 'b']))
+      const circular: Record<string, unknown> = {}
+      circular.self = circular
+      expect(generateKeyFromArgs([circular])).toBe('[object]')
     })
   })
 })

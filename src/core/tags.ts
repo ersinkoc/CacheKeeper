@@ -23,11 +23,20 @@ export class TagIndex {
     this.keyToTags.set(key, tagSet)
 
     for (const tag of tagSet) {
-      if (!this.tagToKeys.has(tag)) {
-        this.tagToKeys.set(tag, new Set())
-      }
-      this.tagToKeys.get(tag)!.add(key)
+      this.keysForTag(tag).add(key)
     }
+  }
+
+  /**
+   * Returns the key set for a tag, creating it when missing
+   */
+  private keysForTag(tag: string): Set<string> {
+    let keys = this.tagToKeys.get(tag)
+    if (!keys) {
+      keys = new Set()
+      this.tagToKeys.set(tag, keys)
+    }
+    return keys
   }
 
   /**
@@ -48,10 +57,7 @@ export class TagIndex {
       if (!existingTags.has(tag)) {
         existingTags.add(tag)
 
-        if (!this.tagToKeys.has(tag)) {
-          this.tagToKeys.set(tag, new Set())
-        }
-        this.tagToKeys.get(tag)!.add(key)
+        this.keysForTag(tag).add(key)
       }
     }
 
@@ -114,18 +120,17 @@ export class TagIndex {
    * Gets keys that have ALL of the specified tags (intersection)
    */
   getKeysByTags(tags: string[]): string[] {
-    if (tags.length === 0) return []
-    if (tags.length === 1) return this.getKeysByTag(tags[0]!)
+    const [firstTag, ...otherTags] = tags
+    if (firstTag === undefined) return []
+    if (otherTags.length === 0) return this.getKeysByTag(firstTag)
 
     // Start with keys from first tag
-    const firstTag = tags[0]!
     const firstKeys = this.tagToKeys.get(firstTag)
     if (!firstKeys || firstKeys.size === 0) return []
 
     // Intersect with remaining tags
     const result = new Set(firstKeys)
-    for (let i = 1; i < tags.length; i++) {
-      const tag = tags[i]!
+    for (const tag of otherTags) {
       const tagKeys = this.tagToKeys.get(tag)
       if (!tagKeys) return []
 

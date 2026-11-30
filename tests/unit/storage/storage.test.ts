@@ -128,7 +128,6 @@ describe('Storage Adapters', () => {
     })
 
     it('should handle QuotaExceededError on set', () => {
-      const originalSetItem = localStorage.setItem.bind(localStorage)
       const quotaError = new Error('QuotaExceededError')
       quotaError.name = 'QuotaExceededError'
 
@@ -200,16 +199,16 @@ describe('Storage Adapters', () => {
     describe('createLocalStorage factory', () => {
       it('should create a LocalStorageAdapter with custom prefix', () => {
         const store = createLocalStorage('custom:')
-        store.set('key1', 'value1')
+        void store.set('key1', 'value1')
         expect(localStorage.getItem('custom:key1')).toBe('value1')
-        store.clear()
+        void store.clear()
       })
 
       it('should create a LocalStorageAdapter with default prefix', () => {
         const store = createLocalStorage()
-        store.set('key1', 'value1')
+        void store.set('key1', 'value1')
         expect(localStorage.getItem('cache:key1')).toBe('value1')
-        store.clear()
+        void store.clear()
       })
     })
   })
@@ -358,16 +357,16 @@ describe('Storage Adapters', () => {
     describe('createSessionStorage factory', () => {
       it('should create a SessionStorageAdapter with custom prefix', () => {
         const store = createSessionStorage('custom:')
-        store.set('key1', 'value1')
+        void store.set('key1', 'value1')
         expect(sessionStorage.getItem('custom:key1')).toBe('value1')
-        store.clear()
+        void store.clear()
       })
 
       it('should create a SessionStorageAdapter with default prefix', () => {
         const store = createSessionStorage()
-        store.set('key1', 'value1')
+        void store.set('key1', 'value1')
         expect(sessionStorage.getItem('cache:key1')).toBe('value1')
-        store.clear()
+        void store.clear()
       })
     })
   })
@@ -687,7 +686,6 @@ describe('Storage Adapters', () => {
         await storage.set('key1', 'value1')
         storage.close()
 
-        const originalDeleteDatabase = indexedDB.deleteDatabase.bind(indexedDB)
         vi.spyOn(indexedDB, 'deleteDatabase').mockImplementation(() => {
           const request = {
             error: new Error('Delete database error'),
@@ -713,7 +711,6 @@ describe('Storage Adapters', () => {
           storeName: 'error-store',
         })
 
-        const originalOpen = indexedDB.open.bind(indexedDB)
         vi.spyOn(indexedDB, 'open').mockImplementation(() => {
           const request = {
             error: new Error('Open error'),
@@ -748,7 +745,6 @@ describe('Storage Adapters', () => {
         freshStorage.close()
 
         // Now mock open to always succeed with db = null
-        const originalOpen = indexedDB.open.bind(indexedDB)
         vi.spyOn(indexedDB, 'open').mockImplementation(() => {
           const request = {
             error: null,

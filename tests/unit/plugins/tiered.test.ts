@@ -55,23 +55,18 @@ describe('Tiered Plugin', () => {
     expect(value).toBe('value1')
   })
 
-  it('should return undefined on L1 miss (afterGet not called for misses)', () => {
-    // Note: The current cache implementation calls afterGet ONLY on hits
-    // On misses, it returns early before calling afterGet
-    // So L2 promotion doesn't work with the current hook design
-    // This test documents the actual behavior
-
+  it('should serve and promote L2 values on an L1 miss', () => {
     cache.set('key1', 'value1')
 
-    // Clear L1 by filling it with other values
+    // Evict key1 from L1 by filling it with other values
     for (let i = 0; i < 15; i++) {
       cache.set(`fill-${i}`, `fill-value-${i}`)
     }
+    expect(cache.has('key1')).toBe(false)
 
-    // key1 is evicted from L1, and since afterGet isn't called on miss,
-    // we can't promote from L2
-    const value = cache.get('key1')
-    expect(value).toBeUndefined()
+    // afterGet runs on misses too, so the tiered plugin reads L2 and promotes
+    expect(cache.get('key1')).toBe('value1')
+    expect(cache.has('key1')).toBe(true)
   })
 
   it('should delete from both L1 and L2', () => {

@@ -15,6 +15,7 @@ export type {
   CacheConfig,
   StorageType,
   StorageAdapter,
+  StorageErrorContext,
   Serializer,
   SetOptions,
   GetOrSetOptions,

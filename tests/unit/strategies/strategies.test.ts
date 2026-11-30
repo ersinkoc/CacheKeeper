@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createCache } from '../../../src/core/cache'
-import type { CacheInstance } from '../../../src/types'
 
 describe('Cache Strategies', () => {
   beforeEach(() => {

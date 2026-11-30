@@ -13,11 +13,11 @@ export class EventEmitter<T = unknown> {
     event: E,
     handler: (payload: CacheEventMap<T>[E]) => void
   ): Unsubscribe {
-    if (!this.listeners.has(event)) {
-      this.listeners.set(event, new Set())
+    let handlers = this.listeners.get(event)
+    if (!handlers) {
+      handlers = new Set()
+      this.listeners.set(event, handlers)
     }
-
-    const handlers = this.listeners.get(event)!
     handlers.add(handler as (payload: unknown) => void)
 
     return () => this.off(event, handler)

@@ -36,6 +36,7 @@ export function createEntry<T>(
     ttl,
     expiresAt,
     staleAt,
+    staleTime: staleAt === undefined ? undefined : staleTime,
     tags: options?.tags ?? [],
     namespace: options?.metadata?.namespace as string | undefined,
     metadata: options?.metadata,
@@ -49,7 +50,8 @@ export function updateEntry<T>(
   existing: CacheEntry<T>,
   value: T,
   options?: SetOptions,
-  defaultTTL?: number
+  defaultTTL?: number,
+  defaultStaleTime?: number
 ): CacheEntry<T> {
   const currentTime = now()
 
@@ -61,8 +63,10 @@ export function updateEntry<T>(
     ? calculateExpiresAt(options.revalidate)
     : calculateExpiresAt(ttl)
 
-  // Calculate stale time
-  const staleAt = options?.stale ? calculateStaleAt(options.stale) : existing.staleAt
+  // A new value starts a new stale window (keeping the old staleAt would leave a
+  // revalidated entry stale forever and trigger a refetch on every read).
+  const staleTime = options?.stale ?? existing.staleTime ?? defaultStaleTime
+  const staleAt = calculateStaleAt(staleTime)
 
   // Merge tags
   const newTags = options?.tags ?? []
@@ -78,6 +82,7 @@ export function updateEntry<T>(
     ttl,
     expiresAt,
     staleAt,
+    staleTime: staleAt === undefined ? undefined : staleTime,
     tags: mergedTags,
     metadata: options?.metadata ? { ...existing.metadata, ...options.metadata } : existing.metadata,
   }
@@ -93,9 +98,9 @@ export function touchEntry<T>(entry: CacheEntry<T>): CacheEntry<T> {
   const expiresAt = entry.ttl ? currentTime + entry.ttl : entry.expiresAt
 
   // Refresh stale time if it was set
-  const staleAt = entry.staleAt
-    ? currentTime + (entry.staleAt - entry.createdAt)
-    : undefined
+  const staleWindow =
+    entry.staleTime ?? (entry.staleAt !== undefined ? entry.staleAt - entry.updatedAt : undefined)
+  const staleAt = staleWindow !== undefined ? currentTime + staleWindow : undefined
 
   return {
     ...entry,

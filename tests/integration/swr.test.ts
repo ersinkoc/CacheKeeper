@@ -17,11 +17,11 @@ describe('SWR Integration', () => {
 
   describe('Stale Data Behavior', () => {
     it('should return fresh data within stale time', async () => {
-      const cache = createCache({
+      const cache = createCache<{ data: string; fetchedAt: number }>({
         maxSize: 100,
         strategy: 'swr',
         staleTime: 5000,
-        defaultTTL: 60000,
+        ttl: 60000,
       });
 
       const fetchCount = { value: 0 };
@@ -40,11 +40,11 @@ describe('SWR Integration', () => {
     });
 
     it('should return stale data after stale time', async () => {
-      const cache = createCache({
+      const cache = createCache<{ data: string }>({
         maxSize: 100,
         strategy: 'swr',
         staleTime: 5000,
-        defaultTTL: 60000,
+        ttl: 60000,
       });
 
       await cache.getOrSet('key', async () => ({ data: 'initial' }));
@@ -58,11 +58,11 @@ describe('SWR Integration', () => {
 
   describe('TTL vs Stale Time', () => {
     it('should distinguish between stale and expired', async () => {
-      const cache = createCache({
+      const cache = createCache<string>({
         maxSize: 100,
         strategy: 'swr',
         staleTime: 5000,
-        defaultTTL: 15000,
+        ttl: 15000,
       });
 
       await cache.getOrSet('key', async () => 'value');
@@ -79,19 +79,21 @@ describe('SWR Integration', () => {
 
   describe('SWR with Async Data', () => {
     it('should handle async fetchers correctly', async () => {
-      const cache = createCache({
+      const cache = createCache<{ users: string[] }>({
         maxSize: 100,
         strategy: 'swr',
         staleTime: 1000,
-        defaultTTL: 10000,
+        ttl: 10000,
       });
 
-      const mockAPI = vi.fn().mockImplementation(async () => {
+      const mockAPI = vi.fn(async () => {
         await new Promise((resolve) => setTimeout(resolve, 100));
         return { users: ['alice', 'bob'] };
       });
 
-      const result1 = await cache.getOrSet('users', mockAPI);
+      const pending = cache.getOrSet('users', mockAPI);
+      await vi.advanceTimersByTimeAsync(100);
+      const result1 = await pending;
       expect(result1.users).toEqual(['alice', 'bob']);
       expect(mockAPI).toHaveBeenCalledTimes(1);
 
@@ -101,11 +103,11 @@ describe('SWR Integration', () => {
     });
 
     it('should handle fetch failures gracefully', async () => {
-      const cache = createCache({
+      const cache = createCache<{ data: string }>({
         maxSize: 100,
         strategy: 'swr',
         staleTime: 1000,
-        defaultTTL: 10000,
+        ttl: 10000,
       });
 
       let shouldFail = false;
@@ -130,11 +132,11 @@ describe('SWR Integration', () => {
 
   describe('SWR Events', () => {
     it('should emit appropriate events', async () => {
-      const cache = createCache({
+      const cache = createCache<string>({
         maxSize: 100,
         strategy: 'swr',
         staleTime: 1000,
-        defaultTTL: 10000,
+        ttl: 10000,
       });
 
       const events: string[] = [];
@@ -156,18 +158,20 @@ describe('SWR Integration', () => {
 
   describe('SWR Real-world Scenarios', () => {
     it('should handle API response caching', async () => {
-      const cache = createCache({
+      const cache = createCache<{ id: number; name: string; lastUpdated: number }>({
         maxSize: 1000,
         strategy: 'swr',
         staleTime: 30000,
-        defaultTTL: 300000,
+        ttl: 300000,
       });
 
-      const fetchUser = vi.fn().mockResolvedValue({
-        id: 1,
-        name: 'Alice',
-        lastUpdated: Date.now(),
-      });
+      const fetchUser = vi.fn((id: number) =>
+        Promise.resolve({
+          id,
+          name: 'Alice',
+          lastUpdated: Date.now(),
+        })
+      );
 
       async function getUser(id: number) {
         return cache.getOrSet(`user:${id}`, () => fetchUser(id));
@@ -186,14 +190,14 @@ describe('SWR Integration', () => {
     });
 
     it('should support dashboard data refreshing', async () => {
-      const cache = createCache({
+      const cache = createCache<{ metrics: { visitors: number; conversions: number }; timestamp: number }>({
         maxSize: 100,
         strategy: 'swr',
         staleTime: 10000,
-        defaultTTL: 60000,
+        ttl: 60000,
       });
 
-      const dashboardAPI = vi.fn().mockImplementation(async () => ({
+      const dashboardAPI = vi.fn(() => Promise.resolve({
         metrics: { visitors: 1000, conversions: 50 },
         timestamp: Date.now(),
       }));
@@ -221,11 +225,11 @@ describe('SWR Integration', () => {
 
   describe('SWR with Namespace', () => {
     it('should work correctly with namespaced cache', async () => {
-      const cache = createCache({
+      const cache = createCache<string[]>({
         maxSize: 1000,
         strategy: 'swr',
         staleTime: 5000,
-        defaultTTL: 60000,
+        ttl: 60000,
       });
 
       const apiCache = cache.namespace('api');

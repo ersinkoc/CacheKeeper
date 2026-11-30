@@ -44,34 +44,36 @@ export function extractNamespace(key: string): string | undefined {
 }
 
 /**
- * Generates a unique key from arguments
+ * Generates a key from function arguments.
+ *
+ * Strings are JSON-quoted so `('1')` and `(1)` or `('a:b')` and `('a', 'b')`
+ * produce different keys.
  */
 export function generateKeyFromArgs(args: unknown[]): string {
-  // Handle empty args - use a default key
-  if (args.length === 0) {
-    return '__memoize_no_args__'
-  }
+  return args.map(argumentKey).join(',')
+}
 
-  return args
-    .map((arg) => {
-      if (arg === null) return 'null'
-      if (arg === undefined) return 'undefined'
+function argumentKey(arg: unknown): string {
+  if (arg === null) return 'null'
+  if (arg === undefined) return 'undefined'
 
-      const type = typeof arg
-
-      if (type === 'string' || type === 'number' || type === 'boolean') {
-        return String(arg)
+  switch (typeof arg) {
+    case 'string':
+      return JSON.stringify(arg)
+    case 'bigint':
+      return `${arg.toString()}n`
+    case 'object':
+      try {
+        return JSON.stringify(arg) ?? 'undefined'
+      } catch {
+        return '[object]'
       }
-
-      if (type === 'object') {
-        try {
-          return JSON.stringify(arg)
-        } catch {
-          return '[object]'
-        }
-      }
-
+    case 'number':
+    case 'boolean':
       return String(arg)
-    })
-    .join(':')
+    case 'symbol':
+      return arg.toString()
+    default:
+      return Object.prototype.toString.call(arg)
+  }
 }

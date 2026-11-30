@@ -51,6 +51,8 @@ export interface CacheEntry<T = unknown> {
   ttl?: number
   expiresAt?: number
   staleAt?: number
+  /** Stale window in ms used to recompute `staleAt` when the entry is updated or touched */
+  staleTime?: number
   tags: string[]
   namespace?: string
   metadata?: Record<string, unknown>
@@ -74,6 +76,14 @@ export interface StorageAdapter {
   keys: () => string[] | Promise<string[]>
   has: (key: string) => boolean | Promise<boolean>
   size: () => number | Promise<number>
+}
+
+/**
+ * Context passed to `onStorageError`
+ */
+export interface StorageErrorContext {
+  operation: 'get' | 'set' | 'delete' | 'clear' | 'keys'
+  key?: string
 }
 
 // ============ SERIALIZER ============
@@ -373,6 +383,12 @@ export interface CacheConfig<T = unknown> {
   // Serialization
   serializer?: Serializer<T>
 
+  /**
+   * Called when the storage backend fails. The in-memory cache keeps working.
+   * Defaults to `console.warn`.
+   */
+  onStorageError?: (error: unknown, context: StorageErrorContext) => void
+
   // Plugins
   plugins?: CachePlugin<T>[]
 
@@ -489,6 +505,11 @@ export interface CacheInstance<T = unknown> {
   restore(dump: CacheDump<T>): void
 
   // ===== LIFECYCLE =====
+  /**
+   * Resolves once entries persisted in the configured storage have been loaded.
+   * Resolves immediately for memory caches and synchronous storage adapters.
+   */
+  ready(): Promise<void>
   destroy(): void
 
   // ===== INTERNAL =====

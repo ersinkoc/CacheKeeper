@@ -15,6 +15,10 @@ import type {
   CachePlugin,
   DeleteReason,
   CacheStrategy,
+  StorageAdapter,
+  StorageType,
+  StorageErrorContext,
+  Serializer,
 } from '../types'
 import { createStrategy, isEntryStale, isEntryFresh, getStrategyName } from '../strategies'
 import type { EvictionStrategy } from '../strategies'
@@ -25,16 +29,81 @@ import { TagIndex } from './tags'
 import { CacheNamespaceImpl } from './namespace'
 import { isExpired, now, getRemainingTTL, getExpirationDate } from '../utils/time'
 import { isValidKey, generateKeyFromArgs } from '../utils/key'
-// Serializer utilities available but not used in memory cache
+import { defaultSerializer, serializeEntry, deserializeEntry } from '../utils/serialize'
+import { estimateSize } from '../utils/size'
+import { LocalStorageAdapter } from '../storage/local'
+import { SessionStorageAdapter } from '../storage/session'
 
 const DEFAULT_MAX_SIZE = 1000
 const DEFAULT_CHECK_INTERVAL = 60000 // 1 minute
+
+let memoizeSequence = 0
+
+function isPromiseLike<V>(value: unknown): value is PromiseLike<V> {
+  return (
+    (typeof value === 'object' || typeof value === 'function') &&
+    value !== null &&
+    typeof (value as { then?: unknown }).then === 'function'
+  )
+}
+
+/**
+ * Resolves the `storage` option to a persistence adapter.
+ * Memory caches (the default) need no adapter: the entries map is the store.
+ */
+function resolveStorage(
+  storage: StorageType | StorageAdapter | undefined,
+  storageKey: string | undefined
+): StorageAdapter | null {
+  if (storage && typeof storage === 'object') return storage
+  if (storage !== 'local' && storage !== 'session') return null
+
+  const prefix =
+    storageKey === undefined ? undefined : storageKey.endsWith(':') ? storageKey : `${storageKey}:`
+  return storage === 'local' ? new LocalStorageAdapter(prefix) : new SessionStorageAdapter(prefix)
+}
+
+/**
+ * Validates and normalizes an entry read back from storage.
+ */
+function normalizePersistedEntry<T>(key: string, raw: unknown): CacheEntry<T> | null {
+  if (typeof raw !== 'object' || raw === null) return null
+  const e = raw as Partial<CacheEntry<T>>
+  if (e.key !== key || typeof e.createdAt !== 'number' || !Array.isArray(e.tags)) return null
+
+  const optionalNumber = (v: unknown): number | undefined => (typeof v === 'number' ? v : undefined)
+  const value = e.value as T
+
+  return {
+    key,
+    value,
+    createdAt: e.createdAt,
+    updatedAt: optionalNumber(e.updatedAt) ?? e.createdAt,
+    accessedAt: optionalNumber(e.accessedAt) ?? e.createdAt,
+    accessCount: optionalNumber(e.accessCount) ?? 0,
+    size: estimateSize(value),
+    ttl: optionalNumber(e.ttl),
+    expiresAt: optionalNumber(e.expiresAt),
+    staleAt: optionalNumber(e.staleAt),
+    staleTime: optionalNumber(e.staleTime),
+    tags: e.tags.filter((tag): tag is string => typeof tag === 'string'),
+    namespace: typeof e.namespace === 'string' ? e.namespace : undefined,
+    metadata:
+      typeof e.metadata === 'object' && e.metadata !== null ? e.metadata : undefined,
+  }
+}
 
 /**
  * Main cache implementation
  */
 export class Cache<T = unknown> implements CacheInstance<T> {
+  // Insertion (creation) order; FIFO relies on it.
   private _entries = new Map<string, CacheEntry<T>>()
+  // Least recently used first. Timestamps alone cannot order operations that
+  // happen within the same millisecond.
+  private recency = new Set<string>()
+  // In-flight async factories, shared by concurrent getOrSet()/memoize() callers.
+  private inflight = new Map<string, Promise<T>>()
   private strategy: EvictionStrategy<T>
   private emitter = new EventEmitter<T>()
   private stats = new StatsTracker()
@@ -50,16 +119,29 @@ export class Cache<T = unknown> implements CacheInstance<T> {
   private expirationTimer: ReturnType<typeof setInterval> | null = null
   private destroyed = false
 
+  // Persistence
+  private storage: StorageAdapter | null
+  private serializer: Serializer<T>
+  private hydration: Promise<void> = Promise.resolve()
+  private hydrating = false
+  private hydrationCleared = false
+  private hydrationTouched = new Set<string>()
+
   constructor(private config: CacheConfig<T> = {}) {
     // Initialize configuration
     this._maxSize = config.maxSize ?? DEFAULT_MAX_SIZE
     this._maxMemory = config.maxMemory
-    this._defaultTTL = config.ttl
+    // `revalidateTime` is the documented SWR name for the hard expiry.
+    this._defaultTTL = config.ttl ?? config.revalidateTime
     this._defaultStaleTime = config.staleTime
     this._checkInterval = config.checkInterval ?? DEFAULT_CHECK_INTERVAL
 
     // Initialize strategy
     this.strategy = createStrategy<T>(config.strategy)
+
+    // Initialize persistence
+    this.storage = resolveStorage(config.storage, config.storageKey)
+    this.serializer = config.serializer ?? (defaultSerializer as Serializer<T>)
 
     // Initialize plugins
     if (config.plugins) {
@@ -74,6 +156,9 @@ export class Cache<T = unknown> implements CacheInstance<T> {
     if ((this._defaultTTL || this._checkInterval) && this._checkInterval !== 0) {
       this.startExpirationChecker()
     }
+
+    // Load entries persisted by a previous cache instance
+    this.hydrate()
   }
 
   private setupEventCallbacks(): void {
@@ -92,6 +177,8 @@ export class Cache<T = unknown> implements CacheInstance<T> {
     this.expirationTimer = setInterval(() => {
       this.prune()
     }, this._checkInterval)
+    // Background pruning must not keep a Node.js process alive.
+    ;(this.expirationTimer as { unref?: () => void }).unref?.()
   }
 
   private stopExpirationChecker(): void {
@@ -115,42 +202,41 @@ export class Cache<T = unknown> implements CacheInstance<T> {
     // Plugin hook
     this.plugins.forEach((p) => p.beforeGet?.(key))
 
-    const entry = this._entries.get(key)
+    let entry = this._entries.get(key)
 
+    // Check expiration
+    if (entry && isExpired(entry.expiresAt)) {
+      this.deleteInternal(key, 'expire')
+      entry = undefined
+    }
+
+    let value: T | undefined
     if (!entry) {
       this.stats.recordMiss()
       this.emitter.emit('miss', { key })
-      return defaultValue
+    } else {
+      // Update access metadata
+      const updatedEntry = accessEntry(entry)
+      this._entries.set(key, updatedEntry)
+      this.markUsed(key)
+      this.strategy.onAccess?.(updatedEntry)
+
+      // Record hit
+      this.stats.recordHit()
+      this.emitter.emit('hit', {
+        key,
+        value: updatedEntry.value,
+        entry: updatedEntry,
+      })
+      value = updatedEntry.value
     }
 
-    // Check expiration
-    if (isExpired(entry.expiresAt)) {
-      this.deleteInternal(key, 'expire')
-      this.stats.recordMiss()
-      this.emitter.emit('miss', { key })
-      return defaultValue
-    }
-
-    // Update access metadata
-    const updatedEntry = accessEntry(entry)
-    this._entries.set(key, updatedEntry)
-    this.strategy.onAccess?.(updatedEntry)
-
-    // Record hit
-    this.stats.recordHit()
-    this.emitter.emit('hit', {
-      key,
-      value: updatedEntry.value,
-      entry: updatedEntry,
-    })
-
-    // Plugin hook
-    let value: T | undefined = updatedEntry.value
+    // Plugin hook (also on a miss, so plugins such as the tiered cache can supply a value)
     for (const plugin of this.plugins) {
       value = plugin.afterGet?.(key, value) ?? value
     }
 
-    return value
+    return value === undefined ? defaultValue : value
   }
 
   set(key: string, value: T, options?: SetOptions): void {
@@ -171,12 +257,14 @@ export class Cache<T = unknown> implements CacheInstance<T> {
       }
     }
 
+    this.markHydrationTouched(key)
+
     const existing = this._entries.get(key)
     const isUpdate = existing !== undefined
 
     // Create or update entry
     const entry = isUpdate
-      ? updateEntry(existing, finalValue, finalOptions, this._defaultTTL)
+      ? updateEntry(existing, finalValue, finalOptions, this._defaultTTL, this._defaultStaleTime)
       : createEntry(key, finalValue, finalOptions, this._defaultTTL, this._defaultStaleTime)
 
     // Check if we need to evict
@@ -186,17 +274,20 @@ export class Cache<T = unknown> implements CacheInstance<T> {
 
     // Check memory limit
     if (this._maxMemory) {
-      this.enforceMemoryLimit(entry.size)
+      this.enforceMemoryLimit(key, entry.size)
     }
 
     // Store entry
     this._entries.set(key, entry)
+    this.markUsed(key)
     this.strategy.onSet?.(entry)
 
     // Update tag index
     if (entry.tags.length > 0) {
       this.tagIndex.setTags(key, entry.tags)
     }
+
+    this.persist(entry)
 
     // Record stats
     this.stats.recordSet()
@@ -250,11 +341,16 @@ export class Cache<T = unknown> implements CacheInstance<T> {
       }
     }
 
-    const entry = this._entries.get(key)
-    if (!entry) return false
+    this.markHydrationTouched(key)
 
-    this._entries.delete(key)
-    this.tagIndex.removeKey(key)
+    const entry = this._entries.get(key)
+    if (!entry) {
+      // The key may still be on its way in from async storage
+      if (this.hydrating) this.storageDelete(key)
+      return false
+    }
+
+    this.removeEntry(key)
     this.stats.recordDelete()
 
     if (reason === 'expire') {
@@ -284,7 +380,14 @@ export class Cache<T = unknown> implements CacheInstance<T> {
     const count = this._entries.size
 
     this._entries.clear()
+    this.recency.clear()
     this.tagIndex.clear()
+
+    const storage = this.storage
+    if (storage) {
+      if (this.hydrating) this.hydrationCleared = true
+      this.storageCall('clear', undefined, () => storage.clear())
+    }
 
     this.emitter.emit('clear', { count })
   }
@@ -329,6 +432,7 @@ export class Cache<T = unknown> implements CacheInstance<T> {
       expiresAt: now() + ttl,
     }
     this._entries.set(key, updatedEntry)
+    this.persist(updatedEntry)
     return true
   }
 
@@ -338,6 +442,8 @@ export class Cache<T = unknown> implements CacheInstance<T> {
 
     const updatedEntry = touchEntry(entry)
     this._entries.set(key, updatedEntry)
+    this.markUsed(key)
+    this.persist(updatedEntry)
     return true
   }
 
@@ -397,6 +503,7 @@ export class Cache<T = unknown> implements CacheInstance<T> {
 
     this.tagIndex.addTags(key, tags)
     entry.tags = [...new Set([...entry.tags, ...tags])]
+    this.persist(entry)
     return true
   }
 
@@ -406,6 +513,7 @@ export class Cache<T = unknown> implements CacheInstance<T> {
 
     this.tagIndex.removeTags(key, tags)
     entry.tags = entry.tags.filter((t) => !tags.includes(t))
+    this.persist(entry)
     return true
   }
 
@@ -457,44 +565,67 @@ export class Cache<T = unknown> implements CacheInstance<T> {
     factory: () => T | Promise<T>,
     options?: GetOrSetOptions
   ): T | Promise<T> {
+    this.ensureNotDestroyed()
+
     // Force refresh bypasses cache
-    if (options?.forceRefresh) {
-      const result = factory()
-      if (result instanceof Promise) {
-        return result.then((value) => {
-          this.set(key, value, options)
-          return value
-        })
+    if (!options?.forceRefresh) {
+      const existing = this.get(key)
+      if (existing !== undefined) {
+        // If stale, trigger a single background revalidation
+        if (this.isStale(key) && !this.inflight.has(key)) {
+          try {
+            const pending = this.runFactory(key, factory, options)
+            if (isPromiseLike(pending)) {
+              // The stale value is served; a failed revalidation leaves it in place
+              Promise.resolve(pending).catch(() => undefined)
+            }
+          } catch {
+            // Same as above for synchronous factories
+          }
+        }
+        return existing
       }
+
+      // Join a computation that is already running for this key
+      const pending = this.inflight.get(key)
+      if (pending) return pending
+    }
+
+    return this.runFactory(key, factory, options)
+  }
+
+  /**
+   * Runs a factory and stores its result. Async results are tracked in
+   * `inflight` until they settle so concurrent callers share one computation.
+   */
+  private runFactory(
+    key: string,
+    factory: () => T | Promise<T>,
+    options?: GetOrSetOptions
+  ): T | Promise<T> {
+    const result = factory()
+
+    if (!isPromiseLike<T>(result)) {
       this.set(key, result, options)
       return result
     }
 
-    // Check cache first
-    const existing = this.get(key)
-    if (existing !== undefined) {
-      // If stale, trigger background revalidation
-      if (this.isStale(key)) {
-        Promise.resolve(factory()).then((value) => {
-          this.set(key, value, options)
-        }).catch(() => {
-          // Ignore background revalidation errors
-        })
-      }
-      return existing
+    const settle = (): void => {
+      if (this.inflight.get(key) === tracked) this.inflight.delete(key)
     }
-
-    // Execute factory
-    const result = factory()
-    if (result instanceof Promise) {
-      return result.then((value) => {
-        this.set(key, value, options)
+    const tracked: Promise<T> = Promise.resolve(result).then(
+      (value) => {
+        settle()
+        if (!this.destroyed) this.set(key, value, options)
         return value
-      })
-    }
-
-    this.set(key, result, options)
-    return result
+      },
+      (error: unknown) => {
+        settle()
+        throw error
+      }
+    )
+    this.inflight.set(key, tracked)
+    return tracked
   }
 
   memoize<Args extends unknown[], R>(
@@ -502,32 +633,14 @@ export class Cache<T = unknown> implements CacheInstance<T> {
     options?: MemoizeOptions<Args>
   ): (...args: Args) => R {
     const customKeyGen = options?.keyGenerator
+    // Without a key generator, each memoized function gets its own key space so
+    // two functions called with the same arguments never share results.
+    const prefix = `__memoize_${++memoizeSequence}__`
+    const setOptions: GetOrSetOptions = { ttl: options?.ttl, tags: options?.tags }
 
     return (...args: Args): R => {
-      const key = customKeyGen ? customKeyGen(...args) : generateKeyFromArgs(args)
-      const cached = this.get(key) as R | undefined
-
-      if (cached !== undefined) {
-        return cached
-      }
-
-      const result = fn(...args)
-
-      if (result instanceof Promise) {
-        return result.then((value) => {
-          this.set(key, value as unknown as T, {
-            ttl: options?.ttl,
-            tags: options?.tags,
-          })
-          return value
-        }) as R
-      }
-
-      this.set(key, result as unknown as T, {
-        ttl: options?.ttl,
-        tags: options?.tags,
-      })
-      return result
+      const key = customKeyGen ? customKeyGen(...args) : `${prefix}(${generateKeyFromArgs(args)})`
+      return this.getOrSet(key, () => fn(...args) as unknown as T, setOptions) as unknown as R
     }
   }
 
@@ -693,8 +806,7 @@ export class Cache<T = unknown> implements CacheInstance<T> {
 
     for (const [key, entry] of this._entries) {
       if (entry.expiresAt !== undefined && entry.expiresAt <= currentTime) {
-        this.deleteInternal(key, 'expire')
-        count++
+        if (this.deleteInternal(key, 'expire')) count++
       }
     }
 
@@ -711,39 +823,22 @@ export class Cache<T = unknown> implements CacheInstance<T> {
     }
 
     this._maxSize = newMaxSize
+    return this.trimToMaxSize()
+  }
+
+  /**
+   * Evicts least recently used entries until the cache fits in maxSize.
+   */
+  private trimToMaxSize(): number {
     let evicted = 0
+    const strategy = getStrategyName(this.config.strategy) as CacheStrategy | 'custom'
 
-    // Use direct eviction for resize to avoid the +1 logic in strategy
-    while (this._entries.size > this._maxSize) {
-      const entriesArray = Array.from(this._entries.values())
-      // Sort by accessedAt ascending (oldest access first) for LRU behavior
-      const sorted = [...entriesArray].sort((a, b) => a.accessedAt - b.accessedAt)
-      const keyToEvict = sorted[0]?.key
-
-      if (keyToEvict) {
-        const entry = this._entries.get(keyToEvict)
-        if (entry) {
-          this._entries.delete(keyToEvict)
-          this.tagIndex.removeKey(keyToEvict)
-          this.stats.recordEviction()
-
-          this.emitter.emit('evict', {
-            key: keyToEvict,
-            value: entry.value,
-            entry,
-            strategy: getStrategyName(this.config.strategy) as CacheStrategy | 'memory' | 'custom',
-          })
-
-          this.emitter.emit('delete', {
-            key: keyToEvict,
-            value: entry.value,
-            reason: 'evict',
-          })
-
-          evicted++
-        }
-      } else {
-        break // No more entries to evict
+    for (const key of Array.from(this.recency)) {
+      if (this._entries.size <= this._maxSize) break
+      const entry = this._entries.get(key)
+      if (entry) {
+        this.evictEntry(key, entry, strategy)
+        evicted++
       }
     }
 
@@ -751,7 +846,10 @@ export class Cache<T = unknown> implements CacheInstance<T> {
   }
 
   private evict(): void {
-    const entriesArray = Array.from(this._entries.values())
+    // FIFO orders by creation; every other strategy gets entries least recently used first,
+    // which also breaks ties between entries touched within the same millisecond.
+    const entriesArray =
+      this.strategy.name === 'fifo' ? Array.from(this._entries.values()) : this.entriesByRecency()
     const keysToEvict = this.strategy.shouldEvict(entriesArray, this._maxSize, {
       currentSize: this._entries.size,
       maxSize: this._maxSize,
@@ -759,58 +857,220 @@ export class Cache<T = unknown> implements CacheInstance<T> {
       currentMemory: this.memoryUsage,
     })
 
+    const strategy = getStrategyName(this.config.strategy) as CacheStrategy | 'custom'
     for (const key of keysToEvict) {
       const entry = this._entries.get(key)
       if (entry) {
-        this._entries.delete(key)
-        this.tagIndex.removeKey(key)
-        this.stats.recordEviction()
-
-        this.emitter.emit('evict', {
-          key,
-          value: entry.value,
-          entry,
-          strategy: getStrategyName(this.config.strategy) as CacheStrategy | 'memory' | 'custom',
-        })
-
-        this.emitter.emit('delete', {
-          key,
-          value: entry.value,
-          reason: 'evict',
-        })
+        this.evictEntry(key, entry, strategy)
       }
     }
   }
 
-  private enforceMemoryLimit(newEntrySize: number): void {
+  private enforceMemoryLimit(key: string, newEntrySize: number): void {
     if (!this._maxMemory) return
 
-    const currentUsage = this.memoryUsage
+    // The entry being replaced does not count against the new one
+    let usage = this.memoryUsage - (this._entries.get(key)?.size ?? 0)
     const targetUsage = this._maxMemory - newEntrySize
 
-    if (currentUsage <= targetUsage) return
+    for (const candidate of Array.from(this.recency)) {
+      if (usage <= targetUsage) break
+      if (candidate === key) continue
+      const entry = this._entries.get(candidate)
+      if (!entry) continue
+      this.evictEntry(candidate, entry, 'memory')
+      usage -= entry.size
+    }
+  }
 
-    // Sort entries by access time and evict oldest until under limit
-    const sortedEntries = Array.from(this._entries.entries()).sort(
-      ([, a], [, b]) => a.accessedAt - b.accessedAt
-    )
+  private evictEntry(key: string, entry: CacheEntry<T>, strategy: CacheStrategy | 'memory' | 'custom'): void {
+    this.removeEntry(key)
+    this.stats.recordEviction()
 
-    let freed = 0
-    for (const [key, entry] of sortedEntries) {
-      if (currentUsage - freed <= targetUsage) break
+    this.emitter.emit('evict', {
+      key,
+      value: entry.value,
+      entry,
+      strategy,
+    })
 
-      this._entries.delete(key)
-      this.tagIndex.removeKey(key)
-      this.stats.recordEviction()
+    this.emitter.emit('delete', {
+      key,
+      value: entry.value,
+      reason: 'evict',
+    })
+  }
 
-      this.emitter.emit('evict', {
-        key,
-        value: entry.value,
-        entry,
-        strategy: 'memory',
-      })
+  private entriesByRecency(): CacheEntry<T>[] {
+    const result: CacheEntry<T>[] = []
+    for (const key of this.recency) {
+      const entry = this._entries.get(key)
+      if (entry) result.push(entry)
+    }
+    return result
+  }
 
-      freed += entry.size
+  /** Marks a key as the most recently used. */
+  private markUsed(key: string): void {
+    this.recency.delete(key)
+    this.recency.add(key)
+  }
+
+  /** Removes an entry from every internal index and from storage. */
+  private removeEntry(key: string): void {
+    this._entries.delete(key)
+    this.recency.delete(key)
+    this.tagIndex.removeKey(key)
+    this.storageDelete(key)
+  }
+
+  /** Adds an entry without events or stats (restore and hydration). */
+  private insertEntry(entry: CacheEntry<T>): void {
+    this._entries.set(entry.key, entry)
+    this.recency.add(entry.key)
+    if (entry.tags.length > 0) {
+      this.tagIndex.setTags(entry.key, entry.tags)
+    }
+  }
+
+  // ===== PERSISTENCE =====
+
+  private hydrate(): void {
+    const storage = this.storage
+    if (!storage) return
+
+    const loadKeys = (keys: string[]): Promise<void> | undefined => {
+      const pending: Promise<void>[] = []
+      for (const key of keys) {
+        let raw: string | null | Promise<string | null>
+        try {
+          raw = storage.get(key)
+        } catch (error) {
+          this.reportStorageError(error, 'get', key)
+          continue
+        }
+        if (isPromiseLike<string | null>(raw)) {
+          pending.push(
+            Promise.resolve(raw).then(
+              (value) => this.applyPersisted(key, value),
+              (error: unknown) => this.reportStorageError(error, 'get', key)
+            )
+          )
+        } else {
+          this.applyPersisted(key, raw)
+        }
+      }
+      return pending.length > 0 ? Promise.all(pending).then(() => undefined) : undefined
+    }
+
+    const finish = (): void => {
+      this.hydrating = false
+      this.hydrationCleared = false
+      this.hydrationTouched.clear()
+      if (!this.destroyed) this.trimToMaxSize()
+    }
+
+    let keys: string[] | Promise<string[]>
+    try {
+      keys = storage.keys()
+    } catch (error) {
+      this.reportStorageError(error, 'keys')
+      return
+    }
+
+    if (isPromiseLike<string[]>(keys)) {
+      this.hydrating = true
+      this.hydration = Promise.resolve(keys)
+        .then(loadKeys, (error: unknown) => this.reportStorageError(error, 'keys'))
+        .then(finish, finish)
+      return
+    }
+
+    const pending = loadKeys(keys)
+    if (pending) {
+      this.hydrating = true
+      this.hydration = pending.then(finish, finish)
+    } else {
+      this.trimToMaxSize()
+    }
+  }
+
+  private applyPersisted(key: string, raw: string | null): void {
+    if (this.destroyed || raw === null) return
+    // Writes, deletes and clears made while hydrating win over stored data
+    if (this.hydrating && (this.hydrationCleared || this.hydrationTouched.has(key))) return
+    if (this._entries.has(key)) return
+
+    let entry: CacheEntry<T> | null
+    try {
+      entry = normalizePersistedEntry<T>(key, deserializeEntry(raw, this.serializer))
+    } catch {
+      entry = null
+    }
+
+    if (!entry) {
+      // Corrupt data: drop it so it is not read again
+      this.storageDelete(key)
+      return
+    }
+
+    if (entry.expiresAt !== undefined && entry.expiresAt <= now()) {
+      this.storageDelete(key)
+      return
+    }
+
+    this.insertEntry(entry)
+  }
+
+  private markHydrationTouched(key: string): void {
+    if (this.hydrating) this.hydrationTouched.add(key)
+  }
+
+  private persist(entry: CacheEntry<T>): void {
+    const storage = this.storage
+    if (!storage) return
+
+    let data: string
+    try {
+      data = serializeEntry(entry, this.serializer)
+    } catch (error) {
+      this.reportStorageError(error, 'set', entry.key)
+      return
+    }
+    this.storageCall('set', entry.key, () => storage.set(entry.key, data))
+  }
+
+  private storageDelete(key: string): void {
+    const storage = this.storage
+    if (!storage) return
+    this.storageCall('delete', key, () => storage.delete(key))
+  }
+
+  private storageCall(
+    operation: StorageErrorContext['operation'],
+    key: string | undefined,
+    call: () => unknown
+  ): void {
+    try {
+      const result = call()
+      if (isPromiseLike(result)) {
+        result.then(undefined, (error: unknown) => this.reportStorageError(error, operation, key))
+      }
+    } catch (error) {
+      this.reportStorageError(error, operation, key)
+    }
+  }
+
+  private reportStorageError(
+    error: unknown,
+    operation: StorageErrorContext['operation'],
+    key?: string
+  ): void {
+    const context: StorageErrorContext = key === undefined ? { operation } : { operation, key }
+    if (this.config.onStorageError) {
+      this.config.onStorageError(error, context)
+    } else {
+      console.warn(`[cachekeeper] storage ${operation} failed`, error)
     }
   }
 
@@ -843,15 +1103,20 @@ export class Cache<T = unknown> implements CacheInstance<T> {
         continue
       }
 
-      this._entries.set(entry.key, entry)
-
-      if (entry.tags.length > 0) {
-        this.tagIndex.setTags(entry.key, entry.tags)
-      }
+      this.insertEntry(entry)
+      this.persist(entry)
     }
+
+    // Least recently used first
+    const byAccess = this.entriesByRecency().sort((a, b) => a.accessedAt - b.accessedAt)
+    this.recency = new Set(byAccess.map((entry) => entry.key))
   }
 
   // ===== LIFECYCLE =====
+
+  ready(): Promise<void> {
+    return this.hydration
+  }
 
   destroy(): void {
     if (this.destroyed) return
@@ -859,7 +1124,10 @@ export class Cache<T = unknown> implements CacheInstance<T> {
     this.destroyed = true
     this.stopExpirationChecker()
     this.plugins.forEach((p) => p.onDestroy?.(this))
+    // Persisted entries are kept: destroy() only releases this instance
     this._entries.clear()
+    this.recency.clear()
+    this.inflight.clear()
     this.tagIndex.clear()
     this.namespaceRegistry.clear()
     this.emitter.removeAllListeners()

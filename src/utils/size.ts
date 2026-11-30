@@ -91,7 +91,7 @@ function estimateObjectSize(obj: object): number {
   }
 
   if (ArrayBuffer.isView(obj)) {
-    return (obj as ArrayBufferView).byteLength
+    return obj.byteLength
   }
 
   // Handle WeakMap/WeakSet - can't iterate, just return overhead
@@ -124,7 +124,7 @@ function estimateObjectSize(obj: object): number {
         // Value size
         const val = (o as Record<string, unknown>)[key]
         if (val !== null && typeof val === 'object') {
-          objectSize += calculateSize(val as object)
+          objectSize += calculateSize(val)
         } else {
           objectSize += estimateSize(val)
         }

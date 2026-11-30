@@ -7,7 +7,7 @@ import {
   safeSerialize,
   safeDeserialize,
 } from '../../../src/utils/serialize'
-import type { CacheEntry } from '../../../src/types'
+import type { CacheEntry, Serializer } from '../../../src/types'
 
 describe('Serialization Utils', () => {
   describe('defaultSerializer', () => {
@@ -60,7 +60,7 @@ describe('Serialization Utils', () => {
       }
 
       const serialized = serializeEntry(entry, defaultSerializer)
-      const parsed = JSON.parse(serialized)
+      const parsed = JSON.parse(serialized) as { key: string; value: string; tags: string[] }
 
       expect(parsed.key).toBe('user:1')
       expect(parsed.value).toBe('{"name":"John"}')
@@ -81,7 +81,7 @@ describe('Serialization Utils', () => {
         tags: ['user'],
       })
 
-      const entry = deserializeEntry<{ name: string }>(serializedEntry, defaultSerializer)
+      const entry = deserializeEntry(serializedEntry, defaultSerializer as Serializer<{ name: string }>)
 
       expect(entry.key).toBe('user:1')
       expect(entry.value).toEqual({ name: 'John' })
@@ -109,7 +109,7 @@ describe('Serialization Utils', () => {
       const userSerializer = createSerializer<User>(
         (user) => `${user.id}:${user.name}`,
         (data) => {
-          const [id, name] = data.split(':')
+          const [id = '', name = ''] = data.split(':')
           return { id: parseInt(id, 10), name }
         }
       )

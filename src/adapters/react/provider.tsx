@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { ReactElement, ReactNode } from 'react'
 import { CacheContext } from './context'
 import type { CacheInstance } from '../../types'
 
@@ -36,7 +36,7 @@ export interface CacheProviderProps<T = unknown> {
 export function CacheProvider<T = unknown>({
   cache,
   children,
-}: CacheProviderProps<T>): JSX.Element {
+}: CacheProviderProps<T>): ReactElement {
   return (
     <CacheContext.Provider value={cache as CacheInstance<unknown>}>
       {children}
