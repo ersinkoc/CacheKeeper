@@ -2,26 +2,33 @@ import type { CachePlugin, SetOptions } from '../types'
 
 /**
  * Encryption plugin options
+ *
+ * @deprecated See {@link encryptionPlugin}: values are obfuscated, not encrypted.
  */
 export interface EncryptionPluginOptions {
   /**
-   * Encryption key (must be 32 characters for AES-256)
+   * Obfuscation key (at least 8 characters)
    */
   key: string
 
   /**
-   * Encryption algorithm
-   * Default: 'aes-256-gcm' (simulated with XOR for browser compatibility)
+   * @deprecated Accepted for backwards compatibility and ignored. No AES is
+   * performed; values are XOR-obfuscated (see {@link encryptionPlugin}).
    */
   algorithm?: 'aes-256-gcm'
+
+  /**
+   * Suppress the one-time warning that this plugin does not provide
+   * cryptographic protection.
+   */
+  acknowledgeInsecure?: boolean
 }
 
 const ENCRYPTION_MARKER = '\u0000ENC\u0000'
 
 /**
- * Simple XOR encryption (for browser compatibility without Web Crypto complexity)
- * Note: This is a simplified implementation for demonstration.
- * For production use, consider using Web Crypto API or a proper encryption library.
+ * Repeating-key XOR. This is obfuscation, NOT encryption: anyone who can read
+ * the stored values can recover the key and the data.
  */
 function xorEncrypt(text: string, key: string): string {
   let result = ''
@@ -92,8 +99,17 @@ function decrypt(value: string, key: string): string {
   return xorDecrypt(encrypted, key)
 }
 
+let warned = false
+
 /**
- * Creates an encryption plugin for securing cache values
+ * Obfuscates cached string/JSON values with a repeating-key XOR so they are not
+ * stored as plain text.
+ *
+ * @deprecated This is NOT encryption and gives no confidentiality or integrity:
+ * it only hides values from casual inspection. Earlier versions documented it
+ * as AES-256-GCM, which was never the case. For sensitive data, encrypt values
+ * yourself (e.g. Web Crypto `AES-GCM` or Node `crypto`) before calling
+ * `cache.set()`. Pass `acknowledgeInsecure: true` to silence the warning.
  */
 export function encryptionPlugin<T = unknown>(
   options: EncryptionPluginOptions
@@ -102,6 +118,14 @@ export function encryptionPlugin<T = unknown>(
 
   if (!key || key.length < 8) {
     throw new Error('Encryption key must be at least 8 characters')
+  }
+
+  if (!options.acknowledgeInsecure && !warned) {
+    warned = true
+    console.warn(
+      '[CacheKeeper] encryptionPlugin only obfuscates values (XOR); it is not encryption. ' +
+        'Encrypt sensitive data before caching it. Pass { acknowledgeInsecure: true } to hide this warning.'
+    )
   }
 
   return {

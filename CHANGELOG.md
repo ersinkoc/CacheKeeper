@@ -48,6 +48,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `package-lock.json` is committed so CI can use `npm ci`.
 - Repository and issue URLs use the GitHub repository's casing (`ersinkoc/CacheKeeper`).
 
+### Deprecated
+- `encryptionPlugin` was documented as AES-256-GCM but has always been a repeating-key XOR. It is now documented as obfuscation (not encryption), warns once when created (silence with `acknowledgeInsecure: true`), and is deprecated. Encrypt sensitive values yourself before caching them. The `algorithm` option is ignored.
+
 ## [1.0.0] - 2025-12-29
 
 ### Added
