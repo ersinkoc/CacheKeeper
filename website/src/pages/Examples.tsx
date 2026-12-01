@@ -51,10 +51,10 @@ cache.set('session', { token: 'abc123' })
 cache.set('temp-data', { value: 42 }, { ttl: 5000 }) // 5 seconds
 
 // Check remaining TTL
-const remaining = cache.ttl('session')
-console.log(\`Time remaining: \${remaining}ms\`)
+const remaining = cache.getTTL('session')
+console.log(\`Time remaining: \${remaining}ms\`) // e.g. "Time remaining: 60000ms"
 
-// Refresh TTL (touch)
+// Restart the TTL (touch)
 cache.touch('session')
 
 // Force expire an entry
@@ -66,7 +66,12 @@ cache.expire('temp-data')`,
     description: 'Cache function results automatically.',
     code: `import { createCache } from '@oxog/cachekeeper'
 
-const cache = createCache({ strategy: 'lru', maxSize: 100 })
+interface User {
+  id: string
+  name: string
+}
+
+const cache = createCache<User>({ strategy: 'lru', maxSize: 100 })
 
 // getOrSet - compute only if not cached
 const user = await cache.getOrSet(
@@ -74,18 +79,18 @@ const user = await cache.getOrSet(
   async () => {
     // Only called if not in cache
     const response = await fetch('/api/users/123')
-    return response.json()
+    return (await response.json()) as User
   },
   { ttl: 60000 }
 )
 
 // memoize - wrap any function
 const fetchUser = cache.memoize(
-  async (id: string) => {
+  async (id: string): Promise<User> => {
     const response = await fetch(\`/api/users/\${id}\`)
     return response.json()
   },
-  (id) => \`user:\${id}\` // Key generator
+  { keyGenerator: (id) => \`user:\${id}\` }
 )
 
 // First call - fetches from API
@@ -138,22 +143,17 @@ cache.set('user:1', { name: 'John' }, { tags: ['user', 'active'] })
 cache.set('user:2', { name: 'Jane' }, { tags: ['user', 'active'] })
 cache.set('post:1', { title: 'Hello' }, { tags: ['post', 'user:1'] })
 
-// Get entries by tag
-const users = cache.getByTag('user')
-console.log(users) // [{ name: 'John' }, { name: 'Jane' }]
-
-// Invalidate by tag
-cache.deleteByTag('active')
-// Removes user:1 and user:2
-
-// Check if tag exists
-if (cache.hasTag('post')) {
-  console.log('Has posts')
-}
+// Get keys by tag
+console.log(cache.getKeysByTag('user')) // ['user:1', 'user:2']
 
 // Get all tags for an entry
-const tags = cache.tags('user:1')
-console.log(tags) // ['user', 'active']`,
+console.log(cache.getTags('user:1')) // ['user', 'active']
+
+// Invalidate by tag
+const removed = cache.invalidateByTag('active')
+console.log(removed) // 2 (user:1 and user:2)
+
+console.log(cache.keys()) // ['post:1']`,
   },
   {
     id: 'events',
@@ -214,14 +214,19 @@ const exists = cache.hasMany(['user:1', 'user:4'])
 // Map { 'user:1' => true, 'user:4' => false }
 
 // Batch delete
-cache.deleteMany(['user:1', 'user:2'])
+cache.deleteMany(['user:1', 'user:2']) // 2
 
-// Batch getOrSet
+// Batch getOrSet: the fetcher receives only the missing keys
 const results = await cache.getOrSetMany(
-  ['user:1', 'user:2'],
-  async (key) => {
-    const id = key.split(':')[1]
-    return fetch(\`/api/users/\${id}\`).then(r => r.json())
+  ['user:1', 'user:3'],
+  async (missingKeys) => {
+    // missingKeys: ['user:1']
+    return Promise.all(
+      missingKeys.map(async (key) => ({
+        key,
+        value: await fetch(\`/api/users/\${key.split(':')[1]}\`).then((r) => r.json()),
+      }))
+    )
   }
 )`,
   },
@@ -229,28 +234,37 @@ const results = await cache.getOrSetMany(
     id: 'react',
     title: 'React Integration',
     description: 'Use hooks for seamless React integration.',
-    code: `import {
+    code: `import { useCallback } from 'react'
+import { createCache } from '@oxog/cachekeeper'
+import {
   CacheProvider,
   useCache,
   useCachedQuery,
-  useCachedValue,
-  useCacheInvalidation
+  useCacheInvalidation,
 } from '@oxog/cachekeeper/react'
+
+const cache = createCache({ strategy: 'lru', maxSize: 100 })
 
 // Wrap your app
 function App() {
   return (
-    <CacheProvider config={{ strategy: 'lru', maxSize: 100 }}>
-      <UserList />
+    <CacheProvider cache={cache}>
+      <UserProfile userId="1" />
     </CacheProvider>
   )
 }
 
-// Data fetching with SWR pattern
+// Data fetching with the SWR pattern
 function UserProfile({ userId }: { userId: string }) {
-  const { data, isLoading, error, refetch } = useCachedQuery(
+  // The fetcher must be stable (module scope or useCallback)
+  const fetcher = useCallback(
+    (): Promise<User> => fetch(\`/api/users/\${userId}\`).then((r) => r.json()),
+    [userId]
+  )
+
+  const { data, isLoading, error, mutate } = useCachedQuery(
     \`user:\${userId}\`,
-    () => fetch(\`/api/users/\${userId}\`).then(r => r.json()),
+    fetcher,
     { ttl: 60000, staleTime: 30000 }
   )
 
@@ -259,24 +273,26 @@ function UserProfile({ userId }: { userId: string }) {
 
   return (
     <div>
-      <h1>{data.name}</h1>
-      <button onClick={refetch}>Refresh</button>
+      <h1>{data?.name}</h1>
+      <button onClick={() => mutate()}>Refresh</button>
     </div>
   )
 }
 
-// Simple cached value
+// Direct cache access
 function Counter() {
-  const [count, setCount] = useCachedValue('counter', 0)
-  return <button onClick={() => setCount(count + 1)}>{count}</button>
+  const cache = useCache<number>()
+  const count = cache.get('counter', 0)
+  return <button onClick={() => cache.set('counter', count + 1)}>Saved count: {count}</button>
 }
 
 // Invalidation
 function LogoutButton() {
-  const { invalidateAll, invalidateByTag } = useCacheInvalidation()
+  const { invalidateByTag, clear } = useCacheInvalidation()
 
   const handleLogout = () => {
     invalidateByTag('user-data')
+    // or clear()
   }
 
   return <button onClick={handleLogout}>Logout</button>
@@ -285,39 +301,27 @@ function LogoutButton() {
   {
     id: 'plugins',
     title: 'Plugins',
-    description: 'Extend cache with compression, encryption, and more.',
+    description: 'Extend the cache with logging, tiering and compression.',
     code: `import { createCache } from '@oxog/cachekeeper'
 import {
   compressionPlugin,
-  encryptionPlugin,
   loggingPlugin,
   tieredPlugin
 } from '@oxog/cachekeeper/plugins'
 
-// Compression plugin
+// Compression plugin (run-length encodes long strings)
 const cache1 = createCache({
   strategy: 'lru',
   maxSize: 100,
   plugins: [
     compressionPlugin({
-      threshold: 1024, // Compress values > 1KB
-    }),
-  ],
-})
-
-// Encryption plugin
-const cache2 = createCache({
-  strategy: 'lru',
-  maxSize: 100,
-  plugins: [
-    encryptionPlugin({
-      secret: 'my-secret-key',
+      threshold: 1024, // Strings of 1024+ characters
     }),
   ],
 })
 
 // Logging plugin
-const cache3 = createCache({
+const cache2 = createCache({
   strategy: 'lru',
   maxSize: 100,
   plugins: [
@@ -328,19 +332,20 @@ const cache3 = createCache({
   ],
 })
 
-// Tiered cache (L1 memory + L2 localStorage)
-const cache4 = createCache({
+// Tiered cache (L1 = this cache, L2 = localStorage)
+const cache3 = createCache({
   strategy: 'lru',
   maxSize: 100,
   plugins: [
     tieredPlugin({
-      tiers: [
-        { storage: 'memory', maxSize: 50 },
-        { storage: 'local', maxSize: 500 },
-      ],
+      l1: { storage: 'memory', maxSize: 100 },
+      l2: { storage: 'local', maxSize: 500 },
     }),
   ],
-})`,
+})
+
+// encryptionPlugin is deprecated: it only XOR-obfuscates values and is
+// not encryption. Encrypt sensitive data yourself before caching it.`,
   },
   {
     id: 'serialization',
@@ -356,17 +361,18 @@ cache.set('user:2', { name: 'Jane' })
 
 // Export cache state
 const dump = cache.dump()
-console.log(JSON.stringify(dump, null, 2))
+console.log(dump.version, dump.entries.length) // '1.0.0' 2
 // {
-//   "version": 1,
-//   "strategy": "lru",
-//   "entries": [...]
+//   version: '1.0.0',
+//   createdAt: 1700000000000,
+//   entries: [{ key: 'user:1', value: { name: 'John' }, ... }, ...],
+//   stats: { hits: 0, misses: 0, sets: 2, ... }
 // }
 
-// Save to file or send to server
+// Save to storage or send to a server
 localStorage.setItem('cache-backup', JSON.stringify(dump))
 
-// Later: restore cache
+// Later: restore cache (expired entries are skipped)
 const savedDump = localStorage.getItem('cache-backup')
 if (savedDump) {
   cache.restore(JSON.parse(savedDump))
@@ -427,8 +433,8 @@ export function Examples() {
               <p className="text-slate-300 mb-4">{currentExample.description}</p>
               <CodeBlock
                 code={currentExample.code}
-                language="typescript"
-                filename={`${currentExample.id}.ts`}
+                language={currentExample.id === 'react' ? 'tsx' : 'typescript'}
+                filename={`${currentExample.id}.${currentExample.id === 'react' ? 'tsx' : 'ts'}`}
               />
             </motion.div>
           </div>

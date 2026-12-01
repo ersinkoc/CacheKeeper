@@ -33,66 +33,81 @@ const cache = createCache({
       <section className="mb-12">
         <h2 className="text-2xl font-bold text-white mb-4">Compression Plugin</h2>
         <p className="text-slate-300 mb-4">
-          Automatically compress large values to reduce memory usage:
+          Run-length encodes long <em>string</em> values (at least <code className="text-sky-400">threshold</code>{' '}
+          characters and never less than 100) and keeps the encoded form only when it is shorter. Other values are
+          stored unchanged. It only helps with strings that contain long runs of the same character:
         </p>
         <CodeBlock
-          code={`import { compressionPlugin } from '@oxog/cachekeeper/plugins'
+          code={`import { createCache } from '@oxog/cachekeeper'
+import { compressionPlugin } from '@oxog/cachekeeper/plugins'
 
-const cache = createCache({
+const cache = createCache<string>({
   plugins: [
     compressionPlugin({
-      // Only compress values larger than 1KB
+      // Only compress strings of at least 1024 characters
       threshold: 1024,
     }),
   ],
 })
 
-// Large values are automatically compressed
-cache.set('large-data', hugeJSONObject)
+// A long string with repeated runs is stored run-length encoded
+const report = '-'.repeat(5000)
+cache.set('report', report)
+
+console.log(cache.getEntry('report')?.value.length) // 64 (stored form)
 
 // Decompression is transparent
-const data = cache.get('large-data') // Returns original object`}
+console.log(cache.get('report') === report) // true`}
           language="typescript"
         />
         <div className="mt-4 p-4 bg-slate-800 rounded-lg border border-slate-700">
           <h4 className="text-sky-400 font-semibold mb-2">Options</h4>
           <ul className="list-disc list-inside text-slate-300 space-y-1 text-sm">
-            <li><code>threshold</code> - Minimum size in bytes to trigger compression (default: 1024)</li>
+            <li><code>threshold</code> - Minimum string length to try compression (default: 1024; values below 100 behave like 100)</li>
+            <li><code>algorithm</code> - Only <code>'lz'</code> (the built-in run-length encoding)</li>
           </ul>
         </div>
       </section>
 
-      {/* Encryption Plugin */}
+      {/* encryptionPlugin (obfuscation only) */}
       <section className="mb-12">
-        <h2 className="text-2xl font-bold text-white mb-4">Encryption Plugin</h2>
+        <h2 className="text-2xl font-bold text-white mb-4">encryptionPlugin (deprecated, obfuscation only)</h2>
         <p className="text-slate-300 mb-4">
-          Encrypt cached values for sensitive data:
+          Despite its name, <code className="text-sky-400">encryptionPlugin</code> does <strong>not</strong> encrypt.
+          It XORs values with a repeating key and base64-encodes the result so they are not kept as plain text.
+          That hides values from casual inspection only: it provides no confidentiality or integrity. It is
+          deprecated since 1.1.0, logs a one-time warning unless <code className="text-sky-400">acknowledgeInsecure: true</code>{' '}
+          is passed, requires a <code className="text-sky-400">key</code> of at least 8 characters, and ignores the{' '}
+          <code className="text-sky-400">algorithm</code> option.
         </p>
         <CodeBlock
-          code={`import { encryptionPlugin } from '@oxog/cachekeeper/plugins'
+          code={`import { createCache } from '@oxog/cachekeeper'
+import { encryptionPlugin } from '@oxog/cachekeeper/plugins'
 
+/** @deprecated - obfuscation only, NOT encryption */
 const cache = createCache({
-  storage: 'local', // Persist encrypted data
   plugins: [
     encryptionPlugin({
-      secret: process.env.CACHE_SECRET!,
+      key: 'at-least-8-chars',     // XOR key
+      acknowledgeInsecure: true,   // silence the one-time console warning
     }),
   ],
 })
 
-// Values are encrypted before storage
-cache.set('api-key', 'sk-secret-key-12345')
+// Stored as a base64 XOR-obfuscated string, not as plain text
+cache.set('theme', { mode: 'dark' })
 
-// Decryption is transparent
-const key = cache.get('api-key') // 'sk-secret-key-12345'`}
+// Reversed on read
+cache.get('theme') // { mode: 'dark' }`}
           language="typescript"
         />
         <div className="mt-4 p-4 bg-yellow-900/20 rounded-lg border border-yellow-700/50">
-          <h4 className="text-yellow-400 font-semibold mb-2">Security Note</h4>
+          <h4 className="text-yellow-400 font-semibold mb-2">Do not use it for secrets</h4>
           <p className="text-slate-300 text-sm">
-            The built-in encryption is suitable for obfuscation but not for
-            high-security requirements. For sensitive data, consider using
-            a proper encryption library like Web Crypto API.
+            Anyone who can read the stored value and the page's JavaScript can recover it. To protect
+            sensitive data, encrypt it yourself before calling <code>cache.set()</code> (for example with
+            Web Crypto <code>AES-GCM</code> or Node's <code>crypto</code> module), or don't cache it at all.
+            Note also that string values which are valid JSON (such as <code>'1234'</code>) come back parsed.
           </p>
         </div>
       </section>
@@ -101,32 +116,41 @@ const key = cache.get('api-key') // 'sk-secret-key-12345'`}
       <section className="mb-12">
         <h2 className="text-2xl font-bold text-white mb-4">Logging Plugin</h2>
         <p className="text-slate-300 mb-4">
-          Log cache operations for debugging:
+          Log cache operations for debugging. Operation messages are logged at <code className="text-sky-400">debug</code>{' '}
+          level, so set <code className="text-sky-400">level: 'debug'</code> to see them:
         </p>
         <CodeBlock
-          code={`import { loggingPlugin } from '@oxog/cachekeeper/plugins'
+          code={`import { createCache } from '@oxog/cachekeeper'
+import { loggingPlugin } from '@oxog/cachekeeper/plugins'
 
 const cache = createCache({
   plugins: [
     loggingPlugin({
-      level: 'debug', // 'debug' | 'info' | 'warn' | 'error'
-      logger: console, // Custom logger (optional)
+      level: 'debug',     // 'debug' | 'info' | 'warn' | 'error' (default 'info')
+      logger: console,    // Custom logger (optional)
+      prefix: '[Cache]',  // Default prefix
+      logValues: false,   // Include values in log output (default false)
     }),
   ],
 })
+// [Cache] Cache initialized { maxSize: 1000 }
 
 cache.set('key', 'value')
-// [CacheKeeper] SET key
+// [Cache] SET key { ttl: undefined, tags: undefined }
+// [Cache] STORED key { size: 10, ttl: undefined, tags: [] }
 
 cache.get('key')
-// [CacheKeeper] HIT key
+// [Cache] GET key
+// [Cache] HIT key undefined
 
 cache.get('missing')
-// [CacheKeeper] MISS missing`}
+// [Cache] GET missing
+// [Cache] MISS missing`}
           language="typescript"
         />
         <CodeBlock
-          code={`// Custom logger example
+          code={`import { createCache } from '@oxog/cachekeeper'
+import { loggingPlugin } from '@oxog/cachekeeper/plugins'
 import pino from 'pino'
 
 const logger = pino({ level: 'debug' })
@@ -152,46 +176,37 @@ const cache = createCache({
       <section className="mb-12">
         <h2 className="text-2xl font-bold text-white mb-4">Tiered Cache Plugin</h2>
         <p className="text-slate-300 mb-4">
-          Create multi-level caching with L1/L2 tiers:
+          Adds a second-level cache behind the cache it is attached to:
         </p>
         <CodeBlock
-          code={`import { tieredPlugin } from '@oxog/cachekeeper/plugins'
+          code={`import { createCache } from '@oxog/cachekeeper'
+import { tieredPlugin } from '@oxog/cachekeeper/plugins'
 
+// L1 is the cache the plugin is attached to (its own maxSize, ttl and storage apply)
 const cache = createCache({
+  maxSize: 100,
   plugins: [
     tieredPlugin({
-      tiers: [
-        {
-          storage: 'memory',
-          maxSize: 100,
-          // L1: Fast, small, in-memory
-        },
-        {
-          storage: 'local',
-          maxSize: 1000,
-          // L2: Slower, larger, persistent
-        },
-      ],
+      l1: { storage: 'memory', maxSize: 100, ttl: 60000 }, // ttl used when promoting from L2
+      l2: { storage: 'local', maxSize: 1000 },             // separate internal cache
     }),
   ],
 })
 
-// Write goes to all tiers
+// Writes go to L1 and L2
 cache.set('key', 'value')
 
-// Read checks L1 first, then L2
-const value = cache.get('key')
-
-// L1 miss promotes from L2 to L1`}
+// Reads check L1 first; an L1 miss that L2 can serve is promoted to L1
+const value = cache.get('key')`}
           language="typescript"
         />
         <div className="mt-4 p-4 bg-slate-800 rounded-lg border border-slate-700">
           <h4 className="text-sky-400 font-semibold mb-2">How It Works</h4>
           <ul className="list-disc list-inside text-slate-300 space-y-1 text-sm">
-            <li>Writes go to all tiers</li>
-            <li>Reads check tiers in order (L1 → L2 → ...)</li>
-            <li>Cache hits in lower tiers promote data to higher tiers</li>
-            <li>Each tier can have different size limits and storage</li>
+            <li>L1 is the host cache; <code>l1.ttl</code> is applied to promoted entries (<code>l1.storage</code> and <code>l1.maxSize</code> are not used)</li>
+            <li>L2 is a separate internal cache created from <code>l2</code> (storage, maxSize, ttl)</li>
+            <li>Every <code>set()</code> is written to L1 and L2; deletes also remove the L2 copy, evictions from L1 do not</li>
+            <li>An L1 miss is looked up in L2 and promoted to L1</li>
           </ul>
         </div>
       </section>
@@ -200,39 +215,44 @@ const value = cache.get('key')
       <section className="mb-12">
         <h2 className="text-2xl font-bold text-white mb-4">Creating Custom Plugins</h2>
         <p className="text-slate-300 mb-4">
-          Create your own plugins by implementing the plugin interface:
+          A plugin is an object with a <code className="text-sky-400">name</code> and optional hooks. (The type also
+          declares <code className="text-sky-400">beforeSerialize</code> / <code className="text-sky-400">afterDeserialize</code>,
+          but the cache does not call them.)
         </p>
         <CodeBlock
-          code={`import { createCache, type CachePlugin } from '@oxog/cachekeeper'
+          code={`import type { CacheEntry, CacheInstance, SetOptions } from '@oxog/cachekeeper'
 
-// Plugin interface
-interface CachePlugin {
+// Shape of CachePlugin<T> (exported from '@oxog/cachekeeper')
+interface CachePlugin<T = unknown> {
   name: string
 
   // Lifecycle hooks (all optional)
-  onInit?(cache: CacheInstance): void
-  onDestroy?(): void
+  onInit?: (cache: CacheInstance<T>) => void
+  onDestroy?: (cache: CacheInstance<T>) => void
 
   // Operation hooks
-  beforeGet?(key: string): void
-  afterGet?(key: string, value: unknown): unknown
-
-  beforeSet?(key: string, value: unknown): unknown
-  afterSet?(key: string, value: unknown): void
-
-  beforeDelete?(key: string): void
-  afterDelete?(key: string): void
+  beforeGet?: (key: string) => void
+  // Runs on hits and misses; return a value to replace the result
+  afterGet?: (key: string, value: T | undefined) => T | undefined
+  // Return { value, options } to transform what is stored
+  beforeSet?: (key: string, value: T, options?: SetOptions) => { value: T; options?: SetOptions } | void
+  afterSet?: (key: string, entry: CacheEntry<T>) => void
+  // Return false to keep the entry
+  beforeDelete?: (key: string) => boolean
+  afterDelete?: (key: string, value: T) => void
 }`}
           language="typescript"
         />
         <CodeBlock
-          code={`// Example: Validation plugin
+          code={`import { createCache, type CachePlugin } from '@oxog/cachekeeper'
+
+// Example: Validation plugin
 const validationPlugin: CachePlugin = {
   name: 'validation',
 
-  beforeSet(key: string, value: unknown) {
+  beforeSet(key, value) {
     // Validate key format
-    if (!key.match(/^[a-z0-9:-]+$/i)) {
+    if (!/^[a-z0-9:-]+$/i.test(key)) {
       throw new Error(\`Invalid cache key: \${key}\`)
     }
 
@@ -242,69 +262,47 @@ const validationPlugin: CachePlugin = {
     } catch {
       throw new Error('Value must be JSON serializable')
     }
-
-    return value
+    // Returning nothing keeps the value unchanged
   },
 }
 
 const cache = createCache({
   plugins: [validationPlugin],
-})`}
+})
+
+cache.set('user:1', { name: 'John' }) // ok
+// cache.set('user 1', {})            // throws: Invalid cache key: user 1`}
           language="typescript"
         />
       </section>
 
-      {/* Transform Plugin Example */}
+      {/* Transform Values Example */}
       <section className="mb-12">
-        <h2 className="text-2xl font-bold text-white mb-4">Transform Plugin Example</h2>
+        <h2 className="text-2xl font-bold text-white mb-4">Transform Values Example</h2>
         <p className="text-slate-300 mb-4">
-          Transform values on read/write:
+          <code className="text-sky-400">beforeSet</code> can replace what is stored and{' '}
+          <code className="text-sky-400">afterGet</code> what is returned:
         </p>
         <CodeBlock
-          code={`// Auto-parse JSON strings
-const jsonParsePlugin: CachePlugin = {
-  name: 'json-parse',
+          code={`import type { CachePlugin } from '@oxog/cachekeeper'
 
-  afterGet(key: string, value: unknown) {
-    if (typeof value === 'string') {
-      try {
-        return JSON.parse(value)
-      } catch {
-        return value
-      }
-    }
-    return value
-  },
-
-  beforeSet(key: string, value: unknown) {
-    if (typeof value === 'object') {
-      return JSON.stringify(value)
-    }
-    return value
-  },
-}
-
-// Date serialization plugin
+// Keep Date objects intact by storing a tagged JSON string
 const datePlugin: CachePlugin = {
   name: 'date-serializer',
 
-  beforeSet(key: string, value: unknown) {
-    return JSON.stringify(value, (k, v) => {
-      if (v instanceof Date) {
-        return { __date: v.toISOString() }
-      }
-      return v
+  beforeSet(_key, value, options) {
+    const json = JSON.stringify(value, function (this: Record<string, unknown>, key, v: unknown) {
+      const raw = this[key] // the value before Date.prototype.toJSON ran
+      return raw instanceof Date ? { __date: raw.toISOString() } : v
     })
+    return { value: json, options }
   },
 
-  afterGet(key: string, value: unknown) {
+  afterGet(_key, value) {
     if (typeof value !== 'string') return value
-    return JSON.parse(value, (k, v) => {
-      if (v && v.__date) {
-        return new Date(v.__date)
-      }
-      return v
-    })
+    return JSON.parse(value, (_k, v: { __date?: string } | null) =>
+      v && typeof v === 'object' && typeof v.__date === 'string' ? new Date(v.__date) : v
+    )
   },
 }`}
           language="typescript"
@@ -315,27 +313,36 @@ const datePlugin: CachePlugin = {
       <section className="mb-12">
         <h2 className="text-2xl font-bold text-white mb-4">Plugin Execution Order</h2>
         <p className="text-slate-300 mb-4">
-          Plugins execute in the order they are provided:
+          Hooks of all plugins run in the order the plugins are listed, for writes <em>and</em> reads. Because{' '}
+          <code className="text-sky-400">afterGet</code> is not run in reverse, stacking two plugins that both
+          transform values (for example compression and <code className="text-sky-400">encryptionPlugin</code>)
+          does not round-trip correctly. Use at most one value-transforming plugin per cache:
         </p>
         <CodeBlock
-          code={`const cache = createCache({
+          code={`import { createCache } from '@oxog/cachekeeper'
+import { loggingPlugin, tieredPlugin } from '@oxog/cachekeeper/plugins'
+
+const cache = createCache({
   plugins: [
-    loggingPlugin(),      // 1. Logs the operation
-    validationPlugin,     // 2. Validates the data
-    compressionPlugin(),  // 3. Compresses if needed
-    encryptionPlugin(),   // 4. Encrypts the result
+    loggingPlugin(),   // 1
+    validationPlugin,  // 2
+    tieredPlugin({     // 3
+      l1: { storage: 'memory', maxSize: 100 },
+      l2: { storage: 'local', maxSize: 1000 },
+    }),
   ],
 })
 
-// For SET: logging → validation → compression → encryption → storage
-// For GET: storage → decryption → decompression → logging`}
+// set(): beforeSet 1 -> 2 -> 3, store, afterSet 1 -> 2 -> 3
+// get(): beforeGet 1 -> 2 -> 3, lookup, afterGet 1 -> 2 -> 3 (same order, not reversed)`}
           language="typescript"
         />
         <div className="mt-4 p-4 bg-slate-800 rounded-lg border border-slate-700">
           <h4 className="text-sky-400 font-semibold mb-2">Order Matters</h4>
           <p className="text-slate-300 text-sm">
-            Put logging first to see all operations. Put encryption last for
-            security. Compression should come before encryption.
+            A plugin's <code>afterGet</code> sees the value returned by the previous plugin. Put logging first
+            to see raw hits and misses. A <code>beforeSet</code> that throws aborts the <code>set()</code>, and a{' '}
+            <code>beforeDelete</code> that returns <code>false</code> keeps the entry.
           </p>
         </div>
       </section>
