@@ -20,7 +20,7 @@ const features = [
   {
     icon: Zap,
     title: 'Zero Dependencies',
-    description: 'Lightweight and fast with no external runtime dependencies.',
+    description: 'No runtime dependencies. React is an optional peer dependency.',
   },
   {
     icon: Shield,
@@ -45,7 +45,7 @@ const features = [
   {
     icon: Puzzle,
     title: 'Plugin System',
-    description: 'Extend functionality with compression, encryption, and more.',
+    description: 'Logging, tiered caching, compression and custom hooks.',
   },
   {
     icon: Clock,
@@ -55,14 +55,19 @@ const features = [
   {
     icon: BarChart3,
     title: 'Statistics',
-    description: 'Built-in hit/miss tracking and performance metrics.',
+    description: 'Built-in hit/miss, eviction and memory usage tracking.',
   },
 ]
 
 const quickStartCode = `import { createCache } from '@oxog/cachekeeper'
 
+interface User {
+  name: string
+  age: number
+}
+
 // Create a cache with LRU strategy
-const cache = createCache({
+const cache = createCache<User>({
   strategy: 'lru',
   maxSize: 100,
   ttl: 60000, // 1 minute default TTL
@@ -70,38 +75,50 @@ const cache = createCache({
 
 // Basic operations
 cache.set('user:1', { name: 'John', age: 30 })
-const user = cache.get('user:1')
+const user = cache.get('user:1') // User | undefined
 
-// With TTL
-cache.set('session', token, { ttl: 3600000 }) // 1 hour
+// Per-entry TTL
+cache.set('user:2', { name: 'Jane', age: 28 }, { ttl: 3600000 }) // 1 hour
 
-// Memoization
-const getData = cache.memoize(
-  async (id) => fetchFromAPI(id),
-  (id) => \`data:\${id}\`
+// Memoization: concurrent calls for the same id share one request
+const getUser = cache.memoize(
+  async (id: string): Promise<User> => fetchUserFromAPI(id),
+  { keyGenerator: (id) => \`user:\${id}\` }
 )`
 
-const reactCode = `import { CacheProvider, useCachedQuery } from '@oxog/cachekeeper/react'
+const reactCode = `import { createCache } from '@oxog/cachekeeper'
+import { CacheProvider, useCachedQuery } from '@oxog/cachekeeper/react'
+
+const cache = createCache({ strategy: 'lru', maxSize: 100 })
+
+// Keep the fetcher stable (module scope or useCallback)
+const fetchProducts = (): Promise<Product[]> =>
+  fetch('/api/products').then((r) => r.json())
 
 function App() {
   return (
-    <CacheProvider config={{ strategy: 'lru', maxSize: 100 }}>
-      <UserProfile userId="123" />
+    <CacheProvider cache={cache}>
+      <Products />
     </CacheProvider>
   )
 }
 
-function UserProfile({ userId }) {
-  const { data, isLoading, error, refetch } = useCachedQuery(
-    \`user:\${userId}\`,
-    () => fetchUser(userId),
+function Products() {
+  const { data, isLoading, error, mutate } = useCachedQuery(
+    'products',
+    fetchProducts,
     { ttl: 60000, staleTime: 30000 }
   )
 
-  if (isLoading) return <Spinner />
-  if (error) return <Error message={error.message} />
+  if (isLoading) return <p>Loading...</p>
+  if (error) return <p>Error: {error.message}</p>
 
-  return <div>{data.name}</div>
+  return (
+    <>
+      <ul>{data?.map((p) => <li key={p.id}>{p.name}</li>)}</ul>
+      <button onClick={() => mutate()}>Refresh</button>
+    </>
+  )
 }`
 
 export function Home() {
@@ -289,7 +306,7 @@ export function Home() {
                   'CacheProvider for context',
                   'useCachedQuery for data fetching',
                   'useCachedValue for simple values',
-                  'Automatic revalidation',
+                  'Revalidation on focus, reconnect or interval',
                 ].map((item) => (
                   <li key={item} className="flex items-center gap-2 text-slate-300">
                     <Check className="w-5 h-5 text-green-400" />
@@ -334,7 +351,7 @@ export function Home() {
                 Read the Docs
               </Link>
               <a
-                href="https://github.com/oxog/cachekeeper"
+                href="https://github.com/ersinkoc/CacheKeeper"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center justify-center gap-2 px-6 py-3 bg-slate-700 hover:bg-slate-600 text-white font-medium rounded-lg transition-colors"

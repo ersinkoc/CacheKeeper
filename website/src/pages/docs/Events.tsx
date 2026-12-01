@@ -23,43 +23,43 @@ export function Events() {
             <tbody className="divide-y divide-slate-800">
               <tr>
                 <td className="py-3 px-4 text-sky-400 font-mono">hit</td>
-                <td className="py-3 px-4 text-slate-300">Cache lookup finds a value</td>
-                <td className="py-3 px-4 text-slate-400">key, value</td>
+                <td className="py-3 px-4 text-slate-300">get() finds a live entry</td>
+                <td className="py-3 px-4 text-slate-400">key, value, entry</td>
               </tr>
               <tr>
                 <td className="py-3 px-4 text-sky-400 font-mono">miss</td>
-                <td className="py-3 px-4 text-slate-300">Cache lookup doesn't find a value</td>
+                <td className="py-3 px-4 text-slate-300">get() finds no live entry</td>
                 <td className="py-3 px-4 text-slate-400">key</td>
               </tr>
               <tr>
                 <td className="py-3 px-4 text-sky-400 font-mono">set</td>
-                <td className="py-3 px-4 text-slate-300">Value is stored in cache</td>
-                <td className="py-3 px-4 text-slate-400">key, value, ttl, tags</td>
+                <td className="py-3 px-4 text-slate-300">A value is stored (new or updated)</td>
+                <td className="py-3 px-4 text-slate-400">key, value, entry, isUpdate</td>
               </tr>
               <tr>
                 <td className="py-3 px-4 text-sky-400 font-mono">delete</td>
-                <td className="py-3 px-4 text-slate-300">Entry is removed from cache</td>
-                <td className="py-3 px-4 text-slate-400">key, reason</td>
+                <td className="py-3 px-4 text-slate-300">An entry is removed by delete(), expiry, eviction or invalidateByTag() (not by clear())</td>
+                <td className="py-3 px-4 text-slate-400">key, value, reason</td>
               </tr>
               <tr>
                 <td className="py-3 px-4 text-sky-400 font-mono">expire</td>
-                <td className="py-3 px-4 text-slate-300">Entry TTL expires</td>
-                <td className="py-3 px-4 text-slate-400">key, value</td>
+                <td className="py-3 px-4 text-slate-300">An expired entry is found by get(), has() or prune(), or expire() is called</td>
+                <td className="py-3 px-4 text-slate-400">key, value, entry</td>
               </tr>
               <tr>
                 <td className="py-3 px-4 text-sky-400 font-mono">evict</td>
-                <td className="py-3 px-4 text-slate-300">Entry is evicted by strategy</td>
-                <td className="py-3 px-4 text-slate-400">key, value, strategy</td>
+                <td className="py-3 px-4 text-slate-300">An entry is evicted by the strategy, maxMemory or resize()</td>
+                <td className="py-3 px-4 text-slate-400">key, value, entry, strategy</td>
               </tr>
               <tr>
                 <td className="py-3 px-4 text-sky-400 font-mono">clear</td>
-                <td className="py-3 px-4 text-slate-300">Cache is cleared</td>
+                <td className="py-3 px-4 text-slate-300">clear() is called</td>
                 <td className="py-3 px-4 text-slate-400">count</td>
               </tr>
               <tr>
                 <td className="py-3 px-4 text-sky-400 font-mono">prune</td>
-                <td className="py-3 px-4 text-slate-300">Expired entries are pruned</td>
-                <td className="py-3 px-4 text-slate-400">count, keys</td>
+                <td className="py-3 px-4 text-slate-300">prune() removes at least one entry</td>
+                <td className="py-3 px-4 text-slate-400">count</td>
               </tr>
             </tbody>
           </table>
@@ -90,15 +90,20 @@ cache.on('miss', (event) => {
 
 // Subscribe to set events
 cache.on('set', (event) => {
-  console.log(\`Set: \${event.key}\`)
-  console.log(\`TTL: \${event.ttl}ms\`)
-  console.log(\`Tags: \`, event.tags)
+  console.log(\`Set: \${event.key} (update: \${event.isUpdate})\`)
+  console.log(\`TTL: \${event.entry.ttl}ms\`)
+  console.log(\`Tags: \`, event.entry.tags)
 })
 
 // Subscribe to delete events
 cache.on('delete', (event) => {
   console.log(\`Deleted: \${event.key}\`)
   console.log(\`Reason: \${event.reason}\`) // 'manual' | 'expire' | 'evict' | 'tag'
+})
+
+// Or pass callbacks when creating the cache
+const logged = createCache({
+  onEvict: (event) => console.log(\`Evicted \${event.key}\`),
 })`}
           language="typescript"
         />
@@ -111,7 +116,9 @@ cache.on('delete', (event) => {
           The <code className="text-sky-400">on()</code> method returns an unsubscribe function:
         </p>
         <CodeBlock
-          code={`// Subscribe returns unsubscribe function
+          code={`import type { HitEvent } from '@oxog/cachekeeper'
+
+// Subscribe returns unsubscribe function
 const unsubscribe = cache.on('hit', (event) => {
   console.log(\`Hit: \${event.key}\`)
 })
@@ -120,7 +127,7 @@ const unsubscribe = cache.on('hit', (event) => {
 unsubscribe()
 
 // Or use off() method
-function handleHit(event) {
+function handleHit(event: HitEvent<unknown>) {
   console.log(\`Hit: \${event.key}\`)
 }
 
@@ -137,7 +144,11 @@ cache.off('hit', handleHit)`}
           Use <code className="text-sky-400">once()</code> to subscribe to a single event:
         </p>
         <CodeBlock
-          code={`// Only fires once, then automatically unsubscribes
+          code={`import { createCache } from '@oxog/cachekeeper'
+
+const cache = createCache()
+
+// Only fires once, then automatically unsubscribes
 cache.once('set', (event) => {
   console.log(\`First set: \${event.key}\`)
 })
@@ -152,56 +163,59 @@ cache.set('b', 2) // Nothing logged`}
       <section className="mb-12">
         <h2 className="text-2xl font-bold text-white mb-4">Event Payloads</h2>
         <p className="text-slate-300 mb-4">
-          Each event type has a specific payload structure:
+          Each event type has a specific payload structure. Handlers run synchronously; an error thrown
+          by a handler is caught and logged with <code className="text-sky-400">console.error</code>, and
+          async handlers are not awaited.
         </p>
         <CodeBlock
-          code={`// Hit event
-interface HitEvent {
+          code={`import type { CacheEntry } from '@oxog/cachekeeper'
+
+// These payload types are exported from '@oxog/cachekeeper'
+// (T is the cache value type)
+
+interface HitEvent<T> {
   key: string
-  value: unknown
+  value: T
+  entry: CacheEntry<T>
 }
 
-// Miss event
 interface MissEvent {
   key: string
 }
 
-// Set event
-interface SetEvent {
+interface SetEvent<T> {
   key: string
-  value: unknown
-  ttl?: number
-  tags?: string[]
+  value: T
+  entry: CacheEntry<T> // ttl, tags, expiresAt, size, ...
+  isUpdate: boolean
 }
 
-// Delete event
-interface DeleteEvent {
+interface DeleteEvent<T> {
   key: string
-  reason: 'manual' | 'expire' | 'evict' | 'tag'
+  value: T
+  reason: 'manual' | 'expire' | 'evict' | 'clear' | 'tag'
 }
 
-// Expire event
-interface ExpireEvent {
+interface ExpireEvent<T> {
   key: string
-  value: unknown
+  value: T
+  entry: CacheEntry<T>
 }
 
-// Evict event
-interface EvictEvent {
+interface EvictEvent<T> {
   key: string
-  value: unknown
-  strategy: string
+  value: T
+  entry: CacheEntry<T>
+  strategy: 'lru' | 'lfu' | 'fifo' | 'ttl' | 'swr' | 'memory' | 'custom'
 }
 
-// Clear event
 interface ClearEvent {
   count: number
+  namespace?: string
 }
 
-// Prune event
 interface PruneEvent {
   count: number
-  keys: string[]
 }`}
           language="typescript"
         />
@@ -241,7 +255,8 @@ cache.on('evict', () => metrics.evictions++)
 
 // Report metrics periodically
 setInterval(() => {
-  const hitRate = metrics.hits / (metrics.hits + metrics.misses)
+  const total = metrics.hits + metrics.misses
+  const hitRate = total === 0 ? 0 : metrics.hits / total
   console.log(\`Hit rate: \${(hitRate * 100).toFixed(1)}%\`)
   console.log(\`Evictions: \${metrics.evictions}\`)
 }, 60000)`}
@@ -257,12 +272,10 @@ cache.on('set', (event) => {
   }
 })
 
-cache.on('delete', (event) => {
-  if (event.reason === 'expire') {
-    // Session expired, redirect to login
-    if (event.key === 'session') {
-      window.location.href = '/login'
-    }
+cache.on('expire', (event) => {
+  // Session expired, redirect to login
+  if (event.key === 'session') {
+    window.location.href = '/login'
   }
 })`}
           language="typescript"
@@ -270,21 +283,21 @@ cache.on('delete', (event) => {
 
         <h3 className="text-xl font-semibold text-white mb-3 mt-6">Write-through Pattern</h3>
         <CodeBlock
-          code={`// Sync cache changes to server
-cache.on('set', async (event) => {
+          code={`// Sync cache changes to server (handlers are not awaited,
+// so catch errors yourself)
+cache.on('set', (event) => {
   if (event.key.startsWith('user-settings:')) {
-    await fetch('/api/settings', {
+    fetch('/api/settings', {
       method: 'POST',
       body: JSON.stringify(event.value),
-    })
+    }).catch((error) => console.error('sync failed', error))
   }
 })
 
-cache.on('delete', async (event) => {
-  if (event.key.startsWith('user-settings:')) {
-    await fetch(\`/api/settings/\${event.key}\`, {
-      method: 'DELETE',
-    })
+cache.on('delete', (event) => {
+  if (event.key.startsWith('user-settings:') && event.reason === 'manual') {
+    fetch(\`/api/settings/\${event.key}\`, { method: 'DELETE' })
+      .catch((error) => console.error('sync failed', error))
   }
 })`}
           language="typescript"

@@ -12,7 +12,7 @@ export function Statistics() {
       <section className="mb-12">
         <h2 className="text-2xl font-bold text-white mb-4">Getting Statistics</h2>
         <p className="text-slate-300 mb-4">
-          Use the <code className="text-sky-400">stats()</code> method to get current cache statistics:
+          Use the <code className="text-sky-400">getStats()</code> method to get current cache statistics:
         </p>
         <CodeBlock
           code={`import { createCache } from '@oxog/cachekeeper'
@@ -26,19 +26,31 @@ cache.get('a') // hit
 cache.get('c') // miss
 
 // Get statistics
-const stats = cache.stats()
+const stats = cache.getStats()
 console.log(stats)
 // {
 //   hits: 1,
 //   misses: 1,
 //   hitRate: 0.5,
-//   size: 2,
-//   maxSize: 100,
-//   memoryUsage: 48,
+//   sets: 2,
+//   deletes: 0,
 //   evictions: 0,
 //   expirations: 0,
-//   uptime: 1234,
-// }`}
+//   size: 2,
+//   maxSize: 100,
+//   memoryUsage: 16,
+//   maxMemory: undefined,
+//   namespaces: [],
+//   oldestEntry: 'a',
+//   newestEntry: 'a',  // 'b' if it was created in a later millisecond
+//   avgTTL: undefined,
+//   uptime: 0          // ms since creation or resetStats()
+// }
+
+// Shortcuts
+cache.hits    // 1
+cache.misses  // 1
+cache.hitRate // 0.5`}
           language="typescript"
         />
       </section>
@@ -59,17 +71,37 @@ console.log(stats)
               <tr>
                 <td className="py-3 px-4 text-sky-400 font-mono">hits</td>
                 <td className="py-3 px-4 text-slate-400">number</td>
-                <td className="py-3 px-4 text-slate-300">Number of cache hits</td>
+                <td className="py-3 px-4 text-slate-300">Number of get() hits</td>
               </tr>
               <tr>
                 <td className="py-3 px-4 text-sky-400 font-mono">misses</td>
                 <td className="py-3 px-4 text-slate-400">number</td>
-                <td className="py-3 px-4 text-slate-300">Number of cache misses</td>
+                <td className="py-3 px-4 text-slate-300">Number of get() misses</td>
               </tr>
               <tr>
                 <td className="py-3 px-4 text-sky-400 font-mono">hitRate</td>
                 <td className="py-3 px-4 text-slate-400">number</td>
-                <td className="py-3 px-4 text-slate-300">Hit rate (0-1)</td>
+                <td className="py-3 px-4 text-slate-300">hits / (hits + misses), from 0 to 1</td>
+              </tr>
+              <tr>
+                <td className="py-3 px-4 text-sky-400 font-mono">sets</td>
+                <td className="py-3 px-4 text-slate-400">number</td>
+                <td className="py-3 px-4 text-slate-300">Number of set() calls</td>
+              </tr>
+              <tr>
+                <td className="py-3 px-4 text-sky-400 font-mono">deletes</td>
+                <td className="py-3 px-4 text-slate-400">number</td>
+                <td className="py-3 px-4 text-slate-300">Number of removed entries (delete, expiry, tag invalidation)</td>
+              </tr>
+              <tr>
+                <td className="py-3 px-4 text-sky-400 font-mono">evictions</td>
+                <td className="py-3 px-4 text-slate-400">number</td>
+                <td className="py-3 px-4 text-slate-300">Entries evicted by the strategy, maxMemory or resize()</td>
+              </tr>
+              <tr>
+                <td className="py-3 px-4 text-sky-400 font-mono">expirations</td>
+                <td className="py-3 px-4 text-slate-400">number</td>
+                <td className="py-3 px-4 text-slate-300">Entries removed because their TTL expired</td>
               </tr>
               <tr>
                 <td className="py-3 px-4 text-sky-400 font-mono">size</td>
@@ -84,22 +116,32 @@ console.log(stats)
               <tr>
                 <td className="py-3 px-4 text-sky-400 font-mono">memoryUsage</td>
                 <td className="py-3 px-4 text-slate-400">number</td>
-                <td className="py-3 px-4 text-slate-300">Estimated memory usage in bytes</td>
+                <td className="py-3 px-4 text-slate-300">Sum of estimated entry sizes in bytes</td>
               </tr>
               <tr>
-                <td className="py-3 px-4 text-sky-400 font-mono">evictions</td>
-                <td className="py-3 px-4 text-slate-400">number</td>
-                <td className="py-3 px-4 text-slate-300">Number of evictions by strategy</td>
+                <td className="py-3 px-4 text-sky-400 font-mono">maxMemory</td>
+                <td className="py-3 px-4 text-slate-400">number | undefined</td>
+                <td className="py-3 px-4 text-slate-300">Configured memory limit</td>
               </tr>
               <tr>
-                <td className="py-3 px-4 text-sky-400 font-mono">expirations</td>
-                <td className="py-3 px-4 text-slate-400">number</td>
-                <td className="py-3 px-4 text-slate-300">Number of TTL expirations</td>
+                <td className="py-3 px-4 text-sky-400 font-mono">namespaces</td>
+                <td className="py-3 px-4 text-slate-400">string[]</td>
+                <td className="py-3 px-4 text-slate-300">Key prefixes in use (text before the first ':')</td>
+              </tr>
+              <tr>
+                <td className="py-3 px-4 text-sky-400 font-mono">oldestEntry / newestEntry</td>
+                <td className="py-3 px-4 text-slate-400">string | undefined</td>
+                <td className="py-3 px-4 text-slate-300">Keys of the oldest and newest entries by creation time</td>
+              </tr>
+              <tr>
+                <td className="py-3 px-4 text-sky-400 font-mono">avgTTL</td>
+                <td className="py-3 px-4 text-slate-400">number | undefined</td>
+                <td className="py-3 px-4 text-slate-300">Average TTL of entries that have one</td>
               </tr>
               <tr>
                 <td className="py-3 px-4 text-sky-400 font-mono">uptime</td>
                 <td className="py-3 px-4 text-slate-400">number</td>
-                <td className="py-3 px-4 text-slate-300">Cache uptime in milliseconds</td>
+                <td className="py-3 px-4 text-slate-300">Milliseconds since creation or the last resetStats()</td>
               </tr>
             </tbody>
           </table>
@@ -113,9 +155,9 @@ console.log(stats)
           The hit rate is the ratio of cache hits to total lookups:
         </p>
         <CodeBlock
-          code={`const stats = cache.stats()
+          code={`const stats = cache.getStats()
 
-// hitRate = hits / (hits + misses)
+// hitRate = hits / (hits + misses), 0 when there were no lookups
 console.log(\`Hit rate: \${(stats.hitRate * 100).toFixed(1)}%\`)
 
 // Interpret the hit rate
@@ -145,18 +187,19 @@ if (stats.hitRate > 0.9) {
       <section className="mb-12">
         <h2 className="text-2xl font-bold text-white mb-4">Memory Usage</h2>
         <p className="text-slate-300 mb-4">
-          Track memory consumption with the <code className="text-sky-400">memoryUsage</code> stat:
+          Track memory consumption with the <code className="text-sky-400">memoryUsage</code> stat. It is the sum of
+          estimated entry sizes (see <code className="text-sky-400">estimateSize()</code>), not a measurement of the JavaScript heap:
         </p>
         <CodeBlock
           code={`import { formatBytes } from '@oxog/cachekeeper'
 
-const stats = cache.stats()
+const stats = cache.getStats()
 
 // Format for display
 console.log(\`Memory: \${formatBytes(stats.memoryUsage)}\`)
-// "Memory: 1.5 MB"
+// e.g. "Memory: 1.5 MB"
 
-// Check against limits
+// Check against a limit
 const maxMemory = 10 * 1024 * 1024 // 10 MB
 const usage = stats.memoryUsage / maxMemory
 
@@ -174,11 +217,11 @@ if (usage > 0.9) {
           Reset statistics to start fresh:
         </p>
         <CodeBlock
-          code={`// Reset all stats
+          code={`// Reset all counters (hits, misses, sets, deletes, evictions, expirations, uptime)
 cache.resetStats()
 
 // Stats are cleared
-const stats = cache.stats()
+const stats = cache.getStats()
 console.log(stats.hits)    // 0
 console.log(stats.misses)  // 0
 
@@ -197,15 +240,16 @@ console.log(stats.misses)  // 0
           Use the <code className="text-sky-400">useCacheStats</code> hook for real-time statistics:
         </p>
         <CodeBlock
-          code={`import { useCacheStats } from '@oxog/cachekeeper/react'
+          code={`import { formatBytes } from '@oxog/cachekeeper'
+import { useCacheStats } from '@oxog/cachekeeper/react'
 
 function CacheMonitor() {
   const stats = useCacheStats({
-    interval: 1000, // Update every second
+    refreshInterval: 1000, // Update every second (default: only on mount)
   })
 
   return (
-    <div className="cache-stats">
+    <div className="cache-monitor">
       <div>
         <span>Hit Rate</span>
         <span>{(stats.hitRate * 100).toFixed(1)}%</span>
@@ -236,16 +280,15 @@ function CacheMonitor() {
           Combine statistics with events for comprehensive monitoring:
         </p>
         <CodeBlock
-          code={`import { createCache } from '@oxog/cachekeeper'
+          code={`import { createCache, type CacheStats } from '@oxog/cachekeeper'
 
 const cache = createCache()
 
 // Track stats over time
-const history: CacheStats[] = []
+const history: (CacheStats & { timestamp: number })[] = []
 
 setInterval(() => {
-  const stats = cache.stats()
-  history.push({ ...stats, timestamp: Date.now() })
+  history.push({ ...cache.getStats(), timestamp: Date.now() })
 
   // Keep last hour of data
   const oneHourAgo = Date.now() - 3600000
@@ -257,17 +300,20 @@ setInterval(() => {
 // Calculate trends
 function getHitRateTrend() {
   if (history.length < 2) return 0
-  const recent = history.slice(-5).map(h => h.hitRate)
-  const older = history.slice(0, 5).map(h => h.hitRate)
+
+  const recent = history.slice(-5).map((h) => h.hitRate)
+  const older = history.slice(0, 5).map((h) => h.hitRate)
+
   const recentAvg = recent.reduce((a, b) => a + b, 0) / recent.length
   const olderAvg = older.reduce((a, b) => a + b, 0) / older.length
+
   return recentAvg - olderAvg
 }
 
 // Alert on low hit rate
 cache.on('miss', () => {
-  const stats = cache.stats()
-  if (stats.hitRate < 0.5 && stats.hits + stats.misses > 100) {
+  const { hitRate, hits, misses } = cache.getStats()
+  if (hitRate < 0.5 && hits + misses > 100) {
     console.warn('Cache hit rate below 50%')
   }
 })`}

@@ -39,25 +39,28 @@ cache.set('user:1:notifications', notifData, { tags: ['user:1'] })`}
       <section className="mb-12">
         <h2 className="text-2xl font-bold text-white mb-4">Getting Entries by Tag</h2>
         <p className="text-slate-300 mb-4">
-          Retrieve all entries that have a specific tag:
+          Look up keys by tag, and read or change the tags of an entry:
         </p>
         <CodeBlock
-          code={`// Get all values with a tag
-const allUsers = cache.getByTag('users')
-// [{ name: 'John' }, { name: 'Jane' }, ...]
-
-// Get keys with a tag
+          code={`// Keys that have a tag
 const userKeys = cache.getKeysByTag('users')
-// ['user:1', 'user:2', ...]
+// ['user:1']
 
-// Check if a tag exists
-if (cache.hasTag('users')) {
-  console.log('Has user data cached')
-}
+// Keys that have ALL of the given tags
+const published = cache.getKeysByTag(['posts', 'published'])
+// ['post:1']
 
-// Get tags for a specific entry
-const tags = cache.tags('post:1')
-// ['posts', 'user:1', 'published']`}
+// Values for a tag
+const users = cache.getMany(cache.getKeysByTag('users'))
+// Map { 'user:1' => { name: 'John' } }
+
+// Tags of a specific entry
+const tags = cache.getTags('post:1')
+// ['posts', 'user:1', 'published']
+
+// Change tags of an existing entry
+cache.addTags('post:1', ['featured'])
+cache.removeTags('post:1', ['published'])`}
           language="typescript"
         />
       </section>
@@ -66,7 +69,9 @@ const tags = cache.tags('post:1')
       <section className="mb-12">
         <h2 className="text-2xl font-bold text-white mb-4">Tag-based Invalidation</h2>
         <p className="text-slate-300 mb-4">
-          Delete all entries with a specific tag in one operation:
+          <code className="text-sky-400">invalidateByTag()</code> deletes every entry with a tag (or with any of
+          several tags) and returns how many it removed. Deleted entries emit a <code className="text-sky-400">delete</code>{' '}
+          event with reason <code className="text-sky-400">'tag'</code>.
         </p>
         <CodeBlock
           code={`// Setup: cache user-related data
@@ -76,16 +81,12 @@ cache.set('user:1:posts', posts, { tags: ['user:1'] })
 cache.set('user:1:settings', settings, { tags: ['user:1'] })
 
 // When user logs out, clear ALL their data
-cache.deleteByTag('user:1')
+cache.invalidateByTag('user:1') // returns 4
 // Removes: user:1, user:1:profile, user:1:posts, user:1:settings
 
-// Clear all user data
-cache.deleteByTag('users')
-
-// Chain multiple tag deletions
+// An array removes entries that have ANY of the tags
 function logout(userId: string) {
-  cache.deleteByTag(\`user:\${userId}\`)
-  cache.deleteByTag('session')
+  cache.invalidateByTag([\`user:\${userId}\`, 'session'])
 }`}
           language="typescript"
         />
@@ -98,7 +99,7 @@ function logout(userId: string) {
         <h3 className="text-xl font-semibold text-white mb-3">User Data Invalidation</h3>
         <CodeBlock
           code={`// When caching user-related data, tag with user ID
-function cacheUserData(userId: string, key: string, data: any) {
+function cacheUserData(userId: string, key: string, data: unknown) {
   cache.set(key, data, { tags: [\`user:\${userId}\`] })
 }
 
@@ -108,7 +109,7 @@ cacheUserData('123', 'friends:123', friendsData)
 
 // On logout or user deletion, clear everything
 function onUserLogout(userId: string) {
-  cache.deleteByTag(\`user:\${userId}\`)
+  cache.invalidateByTag(\`user:\${userId}\`)
 }`}
           language="typescript"
         />
@@ -120,11 +121,11 @@ cache.set('product:1', product1, { tags: ['products', 'category:electronics'] })
 cache.set('product:2', product2, { tags: ['products', 'category:electronics'] })
 cache.set('product:3', product3, { tags: ['products', 'category:clothing'] })
 
-// Clear all products
-cache.deleteByTag('products')
-
 // Clear only electronics
-cache.deleteByTag('category:electronics')`}
+cache.invalidateByTag('category:electronics')
+
+// Clear all products
+cache.invalidateByTag('products')`}
           language="typescript"
         />
 
@@ -139,7 +140,7 @@ cache.set('analytics:page-views', data, {
 
 // Clear old analytics data
 function clearOldAnalytics(date: string) {
-  cache.deleteByTag(\`date:\${date}\`)
+  cache.invalidateByTag(\`date:\${date}\`)
 }`}
           language="typescript"
         />
@@ -158,7 +159,7 @@ cache.set('comment:1', commentData, {
 // When a post is updated, invalidate related comments
 function onPostUpdate(postId: string) {
   cache.delete(\`post:\${postId}\`)
-  cache.deleteByTag(\`post:\${postId}\`) // Invalidates comments too
+  cache.invalidateByTag(\`post:\${postId}\`) // Invalidates comments too
 }`}
           language="typescript"
         />
@@ -168,23 +169,25 @@ function onPostUpdate(postId: string) {
       <section className="mb-12">
         <h2 className="text-2xl font-bold text-white mb-4">React Integration</h2>
         <p className="text-slate-300 mb-4">
-          Use the <code className="text-sky-400">useCacheInvalidation</code> hook for tag-based invalidation:
+          Tag entries with <code className="text-sky-400">useCachedValue</code> and invalidate them with{' '}
+          <code className="text-sky-400">useCacheInvalidation</code>. The hooks do not subscribe to the cache, so a
+          component keeps showing its current data until it refetches or remounts:
         </p>
         <CodeBlock
-          code={`import { useCacheInvalidation, useCachedQuery } from '@oxog/cachekeeper/react'
+          code={`import { useCallback, useMemo } from 'react'
+import { useCacheInvalidation, useCachedValue } from '@oxog/cachekeeper/react'
 
 function UserProfile({ userId }: { userId: string }) {
-  const { data } = useCachedQuery(
-    \`user:\${userId}\`,
-    () => fetchUser(userId),
-    { tags: [\`user:\${userId}\`] }
-  )
+  // Keep fetcher and tags referentially stable (see React Adapter docs)
+  const fetcher = useCallback(() => fetchUser(userId), [userId])
+  const tags = useMemo(() => [\`user:\${userId}\`], [userId])
 
+  const { data } = useCachedValue(\`user:\${userId}\`, { fetcher, tags })
   const { invalidateByTag } = useCacheInvalidation()
 
   const handleLogout = () => {
+    // Removes every cached entry tagged with this user
     invalidateByTag(\`user:\${userId}\`)
-    // All user-related cached data is cleared
   }
 
   return (
@@ -219,8 +222,8 @@ function UserProfile({ userId }: { userId: string }) {
           <div className="p-4 bg-slate-800 rounded-lg border border-slate-700">
             <h4 className="text-sky-400 font-semibold mb-2">Hierarchical Tags</h4>
             <p className="text-slate-300 text-sm">
-              Use hierarchical tags like <code>user:123</code> and <code>user:123:posts</code>
-              to enable both broad and specific invalidation.
+              Tags match exactly (there is no prefix matching). For broad and narrow invalidation,
+              give an entry both tags, e.g. <code>user:123</code> and <code>user:123:posts</code>.
             </p>
           </div>
           <div className="p-4 bg-slate-800 rounded-lg border border-slate-700">

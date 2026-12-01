@@ -13,11 +13,14 @@ export function Strategies() {
       <section className="mb-12">
         <h2 className="text-2xl font-bold text-white mb-4">LRU (Least Recently Used)</h2>
         <p className="text-slate-300 mb-4">
-          The default strategy. Evicts entries that haven't been accessed for the longest time.
-          Each <code className="text-sky-400">get()</code> or <code className="text-sky-400">set()</code> updates the entry's "last accessed" timestamp.
+          The default strategy. Evicts entries that haven't been used for the longest time.
+          Each <code className="text-sky-400">get()</code>, <code className="text-sky-400">set()</code> or{' '}
+          <code className="text-sky-400">touch()</code> marks the entry as most recently used.
         </p>
         <CodeBlock
-          code={`const cache = createCache({
+          code={`import { createCache } from '@oxog/cachekeeper'
+
+const cache = createCache({
   strategy: 'lru',
   maxSize: 3,
 })
@@ -50,11 +53,13 @@ console.log(cache.keys()) // ['a', 'c', 'd']`}
       <section className="mb-12">
         <h2 className="text-2xl font-bold text-white mb-4">LFU (Least Frequently Used)</h2>
         <p className="text-slate-300 mb-4">
-          Evicts entries with the lowest access count. Each access increments a counter.
-          Entries that are accessed more often stay longer in the cache.
+          Evicts entries with the lowest access count. Each <code className="text-sky-400">get()</code> hit increments
+          a counter; ties are broken by the oldest access. Entries that are read more often stay longer.
         </p>
         <CodeBlock
-          code={`const cache = createCache({
+          code={`import { createCache } from '@oxog/cachekeeper'
+
+const cache = createCache({
   strategy: 'lfu',
   maxSize: 3,
 })
@@ -63,12 +68,12 @@ cache.set('a', 1)
 cache.set('b', 2)
 cache.set('c', 3)
 
-// Access 'a' multiple times
-cache.get('a') // count: 2
-cache.get('a') // count: 3
-cache.get('b') // count: 2
+// Every get() increments the access count
+cache.get('a') // a: 1
+cache.get('a') // a: 2
+cache.get('b') // b: 1
 
-// 'c' has count 1, so it will be evicted
+// 'c' has never been read (count 0), so it is evicted
 cache.set('d', 4)
 
 console.log(cache.keys()) // ['a', 'b', 'd']`}
@@ -93,7 +98,9 @@ console.log(cache.keys()) // ['a', 'b', 'd']`}
           Simple and predictable behavior.
         </p>
         <CodeBlock
-          code={`const cache = createCache({
+          code={`import { createCache } from '@oxog/cachekeeper'
+
+const cache = createCache({
   strategy: 'fifo',
   maxSize: 3,
 })
@@ -127,11 +134,15 @@ console.log(cache.keys()) // ['b', 'c', 'd']`}
       <section className="mb-12">
         <h2 className="text-2xl font-bold text-white mb-4">TTL (Time To Live Only)</h2>
         <p className="text-slate-300 mb-4">
-          Only removes expired entries. Does not evict based on size limits.
-          Useful when you want entries to persist until they naturally expire.
+          Only removes expired entries. Live entries are never evicted, so the cache can grow
+          past <code className="text-sky-400">maxSize</code>. Useful when you want entries to persist until they expire.
         </p>
         <CodeBlock
-          code={`const cache = createCache({
+          code={`import { createCache } from '@oxog/cachekeeper'
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+const cache = createCache({
   strategy: 'ttl',
   ttl: 5000, // 5 seconds default
 })
@@ -145,7 +156,8 @@ await sleep(2000)
 console.log(cache.get('short')) // undefined (expired)
 console.log(cache.get('long'))  // 'expires later'
 
-// Prune removes all expired entries
+// prune() removes all expired entries and returns how many it removed
+// (it also runs every checkInterval ms, 60s by default)
 cache.prune()`}
           language="typescript"
         />
@@ -164,52 +176,52 @@ cache.prune()`}
       <section className="mb-12">
         <h2 className="text-2xl font-bold text-white mb-4">SWR (Stale-While-Revalidate)</h2>
         <p className="text-slate-300 mb-4">
-          Returns stale data immediately while revalidating in the background.
-          Provides fast responses while keeping data fresh.
+          Entries become <em>stale</em> after <code className="text-sky-400">staleTime</code> and expire after{' '}
+          <code className="text-sky-400">ttl</code>. <code className="text-sky-400">getOrSet()</code> returns a stale value
+          immediately and starts one background refresh. When the cache is full, the{' '}
+          <code className="text-sky-400">swr</code> strategy evicts expired entries first, then the least recently used.
+          (<code className="text-sky-400">staleTime</code> and stale-while-revalidate in <code className="text-sky-400">getOrSet()</code>{' '}
+          work with every strategy.)
         </p>
         <CodeBlock
-          code={`const cache = createCache({
+          code={`import { createCache } from '@oxog/cachekeeper'
+
+const cache = createCache({
   strategy: 'swr',
-  ttl: 60000,       // Total cache time: 1 minute
+  ttl: 60000,       // Hard expiry: 1 minute
   staleTime: 10000, // Fresh for 10 seconds, then stale
 })
 
-// First fetch - no cached data
+// First call - nothing cached, fetchFromAPI runs
 const data1 = await cache.getOrSet('api-data', fetchFromAPI)
-// Returns: { data, isStale: false }
 
-// Within 10 seconds - fresh data
-const data2 = cache.get('api-data')
-// Returns: cached data (isStale: false)
+// Within 10 seconds - fresh
+cache.isFresh('api-data') // true
 
-// After 10 seconds - stale but valid
-const data3 = cache.get('api-data')
-// Returns: cached data (isStale: true)
-// You can trigger a background refresh
+// After 10 seconds - stale but still returned
+cache.isStale('api-data') // true
+const data2 = await cache.getOrSet('api-data', fetchFromAPI)
+// data2 is the stale value; fetchFromAPI runs once in the background
+// and its result replaces the entry (fresh again for 10 seconds)
 
-// After 60 seconds - expired
-const data4 = cache.get('api-data')
-// Returns: undefined`}
+// After 60 seconds without a refresh - expired
+cache.get('api-data') // undefined`}
           language="typescript"
         />
         <CodeBlock
-          code={`// Check if data is stale
+          code={`// Check staleness yourself...
 if (cache.isStale('api-data')) {
-  // Trigger background revalidation
-  fetchFromAPI().then(data => cache.set('api-data', data))
+  fetchFromAPI().then((data) => cache.set('api-data', data))
 }
 
-// Or use the SWR pattern with getOrSet
-const result = await cache.getOrSet(
-  'api-data',
-  fetchFromAPI,
-  {
-    ttl: 60000,
-    staleTime: 10000,
-    // Automatically revalidates when stale
-    revalidateOnStale: true,
-  }
-)`}
+// ...or set the stale window per entry
+cache.set('config', config, {
+  ttl: 60000,  // expires after 1 minute
+  stale: 10000, // stale after 10 seconds
+})
+
+// revalidate() runs a fetcher and stores its result
+await cache.revalidate('api-data', fetchFromAPI)`}
           language="typescript"
         />
         <div className="mt-4 p-4 bg-slate-800 rounded-lg border border-slate-700">
@@ -227,36 +239,28 @@ const result = await cache.getOrSet(
       <section className="mb-12">
         <h2 className="text-2xl font-bold text-white mb-4">Custom Strategy</h2>
         <p className="text-slate-300 mb-4">
-          Implement your own eviction strategy by providing a custom function:
+          Implement your own eviction strategy by passing an object with a <code className="text-sky-400">shouldEvict</code> function (and optional <code className="text-sky-400">onAccess</code> / <code className="text-sky-400">onSet</code> hooks):
         </p>
         <CodeBlock
-          code={`import { createCache, type CustomStrategy, type EvictionContext } from '@oxog/cachekeeper'
+          code={`import { createCache, type CustomStrategy } from '@oxog/cachekeeper'
 
-// Custom strategy: evict entries larger than average size
-const largestFirstStrategy: CustomStrategy = {
-  name: 'largest-first',
+// Custom strategy: when the cache is full, evict the largest entry.
+// shouldEvict() is called before a new key is inserted into a full cache;
+// entries are passed least recently used first.
+const largestFirst: CustomStrategy = {
+  shouldEvict(entries, maxSize, context) {
+    if (context.currentSize < maxSize) return []
 
-  selectForEviction(context: EvictionContext): string | null {
-    const { entries, currentSize, maxSize } = context
-
-    if (currentSize <= maxSize) return null
-
-    let largestKey: string | null = null
-    let largestSize = 0
-
-    for (const [key, entry] of entries) {
-      if (entry.size > largestSize) {
-        largestSize = entry.size
-        largestKey = key
-      }
+    let largest = entries[0]
+    for (const entry of entries) {
+      if (entry.size > largest.size) largest = entry
     }
-
-    return largestKey
-  }
+    return largest ? [largest.key] : []
+  },
 }
 
 const cache = createCache({
-  strategy: largestFirstStrategy,
+  strategy: largestFirst,
   maxSize: 100,
 })`}
           language="typescript"
@@ -272,40 +276,40 @@ const cache = createCache({
               <tr className="border-b border-slate-700">
                 <th className="text-left py-3 px-4 text-slate-300 font-semibold">Strategy</th>
                 <th className="text-left py-3 px-4 text-slate-300 font-semibold">Evicts Based On</th>
-                <th className="text-left py-3 px-4 text-slate-300 font-semibold">Complexity</th>
-                <th className="text-left py-3 px-4 text-slate-300 font-semibold">Memory Overhead</th>
+                <th className="text-left py-3 px-4 text-slate-300 font-semibold">Work per eviction</th>
+                <th className="text-left py-3 px-4 text-slate-300 font-semibold">Enforces maxSize</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800">
               <tr>
                 <td className="py-3 px-4 text-sky-400 font-mono">lru</td>
-                <td className="py-3 px-4 text-slate-300">Last access time</td>
-                <td className="py-3 px-4 text-slate-400">O(1)</td>
-                <td className="py-3 px-4 text-slate-400">Low</td>
+                <td className="py-3 px-4 text-slate-300">Least recent use</td>
+                <td className="py-3 px-4 text-slate-400">Sort entries, O(n log n)</td>
+                <td className="py-3 px-4 text-slate-400">Yes</td>
               </tr>
               <tr>
                 <td className="py-3 px-4 text-sky-400 font-mono">lfu</td>
-                <td className="py-3 px-4 text-slate-300">Access frequency</td>
-                <td className="py-3 px-4 text-slate-400">O(1)</td>
-                <td className="py-3 px-4 text-slate-400">Low</td>
+                <td className="py-3 px-4 text-slate-300">Access count, then oldest access</td>
+                <td className="py-3 px-4 text-slate-400">Sort entries, O(n log n)</td>
+                <td className="py-3 px-4 text-slate-400">Yes</td>
               </tr>
               <tr>
                 <td className="py-3 px-4 text-sky-400 font-mono">fifo</td>
                 <td className="py-3 px-4 text-slate-300">Insertion order</td>
-                <td className="py-3 px-4 text-slate-400">O(1)</td>
-                <td className="py-3 px-4 text-slate-400">Very Low</td>
+                <td className="py-3 px-4 text-slate-400">Sort entries, O(n log n)</td>
+                <td className="py-3 px-4 text-slate-400">Yes</td>
               </tr>
               <tr>
                 <td className="py-3 px-4 text-sky-400 font-mono">ttl</td>
                 <td className="py-3 px-4 text-slate-300">Expiration time</td>
-                <td className="py-3 px-4 text-slate-400">O(1)</td>
-                <td className="py-3 px-4 text-slate-400">Low</td>
+                <td className="py-3 px-4 text-slate-400">Scan entries, O(n)</td>
+                <td className="py-3 px-4 text-slate-400">No</td>
               </tr>
               <tr>
                 <td className="py-3 px-4 text-sky-400 font-mono">swr</td>
-                <td className="py-3 px-4 text-slate-300">Staleness + LRU</td>
-                <td className="py-3 px-4 text-slate-400">O(1)</td>
-                <td className="py-3 px-4 text-slate-400">Low</td>
+                <td className="py-3 px-4 text-slate-300">Expired first, then least recent use</td>
+                <td className="py-3 px-4 text-slate-400">Scan + sort, O(n log n)</td>
+                <td className="py-3 px-4 text-slate-400">Yes</td>
               </tr>
             </tbody>
           </table>

@@ -50,7 +50,7 @@ export function Header() {
             </button>
 
             <a
-              href="https://github.com/oxog/cachekeeper"
+              href="https://github.com/ersinkoc/CacheKeeper"
               target="_blank"
               rel="noopener noreferrer"
               className="text-slate-300 dark:text-slate-300 hover:text-white dark:hover:text-white transition-colors"
@@ -91,7 +91,7 @@ export function Header() {
               </Link>
             ))}
             <a
-              href="https://github.com/oxog/cachekeeper"
+              href="https://github.com/ersinkoc/CacheKeeper"
               target="_blank"
               rel="noopener noreferrer"
               className="flex items-center gap-2 py-2 text-sm font-medium text-slate-300 hover:text-white"

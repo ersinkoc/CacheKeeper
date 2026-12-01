@@ -12,7 +12,7 @@ export function Namespaces() {
       <section className="mb-12">
         <h2 className="text-2xl font-bold text-white mb-4">Creating Namespaces</h2>
         <p className="text-slate-300 mb-4">
-          Namespaces provide isolated views into the cache. Keys are automatically prefixed.
+          Namespaces are prefixed views into the same cache: <code className="text-sky-400">users.set('123', ...)</code> stores the key <code className="text-sky-400">users:123</code>.
         </p>
         <CodeBlock
           code={`import { createCache } from '@oxog/cachekeeper'
@@ -43,7 +43,14 @@ console.log(cache.keys())
       <section className="mb-12">
         <h2 className="text-2xl font-bold text-white mb-4">Namespace Operations</h2>
         <p className="text-slate-300 mb-4">
-          Namespaces support all cache operations, scoped to their prefix:
+          Namespaces support <code className="text-sky-400">get</code>, <code className="text-sky-400">set</code>,{' '}
+          <code className="text-sky-400">has</code>, <code className="text-sky-400">delete</code>,{' '}
+          <code className="text-sky-400">clear</code>, <code className="text-sky-400">keys</code>,{' '}
+          <code className="text-sky-400">values</code>, <code className="text-sky-400">entries</code>,{' '}
+          <code className="text-sky-400">size</code>, <code className="text-sky-400">namespace</code> and{' '}
+          <code className="text-sky-400">getStats</code>, scoped to their prefix. (<code className="text-sky-400">getStats()</code>{' '}
+          reports the namespace's own <code className="text-sky-400">size</code>; hit and miss counters are the parent cache's.)
+          For <code className="text-sky-400">getOrSet</code>, <code className="text-sky-400">memoize</code> and tag methods, use the parent cache.
         </p>
         <CodeBlock
           code={`const users = cache.namespace('users')
@@ -67,9 +74,12 @@ const keys = users.keys()
 // Get size of namespace
 console.log(users.size) // 2
 
-// Clear only this namespace
+// Clear only this namespace (removes users:* keys)
 users.clear()
-// Only removes users:* keys`}
+
+// From the parent cache
+cache.listNamespaces()        // key prefixes before the first ':'
+cache.clearNamespace('posts') // removes posts:* keys, returns the count`}
           language="typescript"
         />
       </section>
@@ -81,7 +91,9 @@ users.clear()
           Create hierarchical namespaces for complex data organization:
         </p>
         <CodeBlock
-          code={`const cache = createCache()
+          code={`import { createCache } from '@oxog/cachekeeper'
+
+const cache = createCache()
 
 // Create nested structure
 const api = cache.namespace('api')
@@ -113,7 +125,9 @@ console.log(adminUsers.get('1'))  // { name: 'Admin' }`}
           Namespaces share the same underlying cache, including size limits and eviction:
         </p>
         <CodeBlock
-          code={`const cache = createCache({
+          code={`import { createCache } from '@oxog/cachekeeper'
+
+const cache = createCache({
   strategy: 'lru',
   maxSize: 5,
 })
@@ -141,25 +155,23 @@ console.log(cache.keys())
         />
       </section>
 
-      {/* Namespace with Options */}
+      {/* Options and Tags */}
       <section className="mb-12">
-        <h2 className="text-2xl font-bold text-white mb-4">Namespace with Options</h2>
+        <h2 className="text-2xl font-bold text-white mb-4">Options and Tags</h2>
         <p className="text-slate-300 mb-4">
-          Set default options for all entries in a namespace:
+          Namespaces have no default options of their own. Options are passed per call:
         </p>
         <CodeBlock
-          code={`// All operations in this namespace use these defaults
-const sessions = cache.namespace('sessions')
+          code={`const sessions = cache.namespace('sessions')
 
-// Set with namespace-specific TTL
+// Options are passed per call and forwarded to the parent cache
 sessions.set('user:1', { token: 'abc' }, { ttl: 3600000 })
 
-// Tags work too
+// Tags work too - invalidate through the parent cache
 const userData = cache.namespace('user-data')
-userData.set('profile:1', data, { tags: ['user:1'] })
+userData.set('profile:1', profile, { tags: ['user:1'] })
 
-// Clear all user data by tag
-cache.deleteByTag('user:1')`}
+cache.invalidateByTag('user:1') // removes 'user-data:profile:1'`}
           language="typescript"
         />
       </section>
@@ -197,13 +209,16 @@ const postsApi = apiCache.namespace('posts')
 
 // Cache API responses
 async function fetchUser(id: string) {
-  return usersApi.getOrSet(\`\${id}\`, async () => {
-    const res = await fetch(\`/api/users/\${id}\`)
-    return res.json()
-  }, { ttl: 60000 })
+  const cached = usersApi.get(id)
+  if (cached !== undefined) return cached
+
+  const res = await fetch(\`/api/users/\${id}\`)
+  const user = await res.json()
+  usersApi.set(id, user, { ttl: 60000 })
+  return user
 }
 
-// Clear all API caches
+// Clear all API caches (api:users:*, api:posts:*)
 apiCache.clear()`}
           language="typescript"
         />
@@ -218,14 +233,17 @@ const searchCache = cache.namespace('search')
 // Modules can manage their own cache independently
 export const authModule = {
   cache: authCache,
-
   async getSession(userId: string) {
-    return authCache.getOrSet(\`session:\${userId}\`, fetchSession)
-  },
+    const key = \`session:\${userId}\`
+    if (authCache.has(key)) return authCache.get(key)
 
+    const session = await fetchSession(userId)
+    authCache.set(key, session, { ttl: 15 * 60 * 1000 })
+    return session
+  },
   clearUserSessions(userId: string) {
     authCache.delete(\`session:\${userId}\`)
-  }
+  },
 }`}
           language="typescript"
         />

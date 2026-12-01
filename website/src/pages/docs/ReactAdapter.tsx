@@ -12,20 +12,22 @@ export function ReactAdapter() {
       <section className="mb-12">
         <h2 className="text-2xl font-bold text-white mb-4">Setup</h2>
         <p className="text-slate-300 mb-4">
-          Wrap your app with <code className="text-sky-400">CacheProvider</code>:
+          Create a cache and pass it to <code className="text-sky-400">CacheProvider</code>. Hooks use the nearest provider's cache:
         </p>
         <CodeBlock
-          code={`import { CacheProvider } from '@oxog/cachekeeper/react'
+          code={`import { createCache } from '@oxog/cachekeeper'
+import { CacheProvider } from '@oxog/cachekeeper/react'
+
+// Create the cache once, outside of components
+const cache = createCache({
+  strategy: 'lru',
+  maxSize: 100,
+  ttl: 60000,
+})
 
 function App() {
   return (
-    <CacheProvider
-      config={{
-        strategy: 'lru',
-        maxSize: 100,
-        ttl: 60000,
-      }}
-    >
+    <CacheProvider cache={cache}>
       <YourApp />
     </CacheProvider>
   )
@@ -45,11 +47,12 @@ function App() {
           code={`import { useCache } from '@oxog/cachekeeper/react'
 
 function MyComponent() {
-  const cache = useCache()
+  // Throws if there is no CacheProvider above
+  const cache = useCache<boolean>()
 
   const handleClick = () => {
     cache.set('clicked', true)
-    console.log(cache.get('clicked'))
+    console.log(cache.get('clicked')) // true
   }
 
   return <button onClick={handleClick}>Click me</button>
@@ -62,51 +65,89 @@ function MyComponent() {
       <section className="mb-12">
         <h2 className="text-2xl font-bold text-white mb-4">useCachedValue</h2>
         <p className="text-slate-300 mb-4">
-          Simple cached state that persists across renders:
+          Reads a key from the cache and, with a <code className="text-sky-400">fetcher</code>, fetches it when it is
+          missing or stale. Also accepts <code className="text-sky-400">tags</code>, <code className="text-sky-400">enabled</code>,{' '}
+          <code className="text-sky-400">onSuccess</code> and <code className="text-sky-400">onError</code>:
         </p>
         <CodeBlock
-          code={`import { useCachedValue } from '@oxog/cachekeeper/react'
+          code={`import { useCallback } from 'react'
+import { useCachedValue } from '@oxog/cachekeeper/react'
 
-function Counter() {
-  const [count, setCount] = useCachedValue('counter', 0)
+function UserCard({ userId }: { userId: string }) {
+  const fetcher = useCallback(() => fetchUser(userId), [userId])
+
+  const {
+    data,        // cached or fetched value
+    isLoading,   // fetching with no data yet
+    isFetching,  // any fetch in progress
+    isCached,    // key is in the cache
+    isStale,     // entry is older than staleTime
+    error,
+    refresh,     // refetch now
+    invalidate,  // delete the key and clear data
+  } = useCachedValue<User>(\`user:\${userId}\`, {
+    fetcher,
+    ttl: 60000,
+    staleTime: 30000,
+  })
+
+  if (isLoading) return <p>Loading...</p>
+  if (error) return <p>Error: {error.message}</p>
 
   return (
     <div>
-      <p>Count: {count}</p>
-      <button onClick={() => setCount(count + 1)}>+</button>
-      <button onClick={() => setCount(count - 1)}>-</button>
+      <h2>{data?.name}</h2>
+      {isStale && <small>Updating...</small>}
+      <button onClick={() => refresh()} disabled={isFetching}>Refresh</button>
+      <button onClick={invalidate}>Forget</button>
     </div>
   )
 }
 
-// With TTL
-function TimedValue() {
-  const [value, setValue] = useCachedValue('temp', 'initial', {
-    ttl: 30000, // Expires after 30 seconds
-  })
-
-  return <input value={value} onChange={(e) => setValue(e.target.value)} />
+// Without a fetcher it only reads the cache
+function CachedTheme() {
+  const { data: theme, isCached } = useCachedValue<string>('theme')
+  return <span>{isCached ? theme : 'default'}</span>
 }`}
           language="tsx"
         />
       </section>
 
+      <div className="mb-12 p-4 bg-yellow-500/10 rounded-lg border border-yellow-500/30">
+        <h4 className="text-yellow-400 font-semibold mb-2">Keep fetchers and options stable</h4>
+        <p className="text-slate-300 text-sm">
+          In 1.1.0, <code>useCachedValue</code> and <code>useCachedQuery</code> re-run their effect whenever the{' '}
+          <code>fetcher</code>, <code>tags</code>, <code>onSuccess</code> or <code>onError</code> identity changes.
+          Passing an inline arrow function or array (e.g. <code>{'() => fetchUser(id)'}</code>) re-renders the
+          component in an endless loop. Define them at module scope or wrap them in <code>useCallback</code> /{' '}
+          <code>useMemo</code>. The hooks also do not subscribe to the cache: writes made elsewhere show up on the
+          next fetch, remount or <code>mutate()</code>.
+        </p>
+      </div>
+
       {/* useCachedQuery */}
       <section className="mb-12">
         <h2 className="text-2xl font-bold text-white mb-4">useCachedQuery</h2>
         <p className="text-slate-300 mb-4">
-          Data fetching with caching, similar to React Query or SWR:
+          SWR-style data fetching: returns cached data immediately, fetches when the key is missing, refetches
+          when the entry is stale, and can revalidate on focus, reconnect or an interval:
         </p>
         <CodeBlock
-          code={`import { useCachedQuery } from '@oxog/cachekeeper/react'
+          code={`import { useCallback } from 'react'
+import { useCachedQuery } from '@oxog/cachekeeper/react'
 
 function UserProfile({ userId }: { userId: string }) {
-  const { data, isLoading, error, refetch, isStale } = useCachedQuery(
+  const fetcher = useCallback(
+    (): Promise<User> => fetch(\`/api/users/\${userId}\`).then((r) => r.json()),
+    [userId]
+  )
+
+  const { data, isLoading, isValidating, error, mutate } = useCachedQuery(
     \`user:\${userId}\`,
-    () => fetch(\`/api/users/\${userId}\`).then(r => r.json()),
+    fetcher,
     {
-      ttl: 60000,      // Cache for 1 minute
-      staleTime: 30000, // Consider stale after 30 seconds
+      ttl: 60000,       // Cache for 1 minute
+      staleTime: 30000, // Refetch on mount when older than 30 seconds
     }
   )
 
@@ -115,10 +156,10 @@ function UserProfile({ userId }: { userId: string }) {
 
   return (
     <div>
-      <h1>{data.name}</h1>
-      <p>{data.email}</p>
-      {isStale && <span>Data may be outdated</span>}
-      <button onClick={refetch}>Refresh</button>
+      <h1>{data?.name}</h1>
+      <p>{data?.email}</p>
+      {isValidating && <span>Refreshing...</span>}
+      <button onClick={() => mutate()}>Refresh</button>
     </div>
   )
 }`}
@@ -127,12 +168,11 @@ function UserProfile({ userId }: { userId: string }) {
         <div className="mt-4 p-4 bg-slate-800 rounded-lg border border-slate-700">
           <h4 className="text-sky-400 font-semibold mb-2">Return Value</h4>
           <ul className="list-disc list-inside text-slate-300 space-y-1 text-sm">
-            <li><code>data</code> - The fetched data (or undefined)</li>
-            <li><code>isLoading</code> - True during initial fetch</li>
-            <li><code>isFetching</code> - True during any fetch</li>
-            <li><code>isStale</code> - True if data is stale but valid</li>
-            <li><code>error</code> - Error object if fetch failed</li>
-            <li><code>refetch</code> - Function to manually refetch</li>
+            <li><code>data</code> - The cached or fetched data (or undefined)</li>
+            <li><code>isLoading</code> - True while fetching with no data yet</li>
+            <li><code>isValidating</code> - True during any fetch</li>
+            <li><code>error</code> - Error object if the last fetch failed</li>
+            <li><code>mutate</code> - Refetch, or write a new value to the cache</li>
           </ul>
         </div>
       </section>
@@ -145,28 +185,29 @@ function UserProfile({ userId }: { userId: string }) {
   // Time-to-live in milliseconds
   ttl: 60000,
 
-  // Time before data becomes stale
+  // Time before data becomes stale (stale data is refetched on mount)
   staleTime: 30000,
 
-  // Refetch when window regains focus
-  refetchOnWindowFocus: true,
+  // Refetch when the window regains focus, if stale or missing (default false)
+  revalidateOnFocus: true,
+
+  // Refetch when the browser goes back online (default false)
+  revalidateOnReconnect: true,
 
   // Refetch at intervals (milliseconds)
-  refetchInterval: 30000,
+  revalidateInterval: 30000,
 
-  // Don't fetch on mount (manual fetch only)
-  enabled: true,
+  // Skip a fetch if the last one started less than this many ms ago (default 2000)
+  dedupingInterval: 2000,
 
-  // Initial data while loading
-  initialData: { name: 'Loading...' },
+  // Callbacks (keep them stable, e.g. with useCallback)
+  onSuccess: handleSuccess,
+  onError: handleError,
+})
 
-  // Tags for invalidation
-  tags: ['users'],
-
-  // Callbacks
-  onSuccess: (data) => console.log('Fetched:', data),
-  onError: (error) => console.error('Failed:', error),
-})`}
+// mutate() refetches; mutate(value), mutate(promise) or
+// mutate((current) => next) writes to the cache and updates data
+await mutate((current) => ({ ...current!, name: 'Updated' }))`}
           language="typescript"
         />
       </section>
@@ -182,18 +223,17 @@ function UserProfile({ userId }: { userId: string }) {
 
 function LogoutButton() {
   const {
-    invalidate,      // Invalidate specific key
-    invalidateByTag, // Invalidate by tag
-    invalidateAll,   // Clear entire cache
+    invalidate,      // Delete a key
+    invalidateByTag, // Delete entries with a tag (or any of several tags); returns the count
+    clear,           // Clear the entire cache
   } = useCacheInvalidation()
 
   const handleLogout = async () => {
     // Clear user-related cache
-    invalidateByTag('user')
-    invalidateByTag('session')
+    invalidateByTag(['user', 'session'])
 
     // Or clear everything
-    // invalidateAll()
+    // clear()
 
     await logout()
   }
@@ -205,8 +245,9 @@ function LogoutButton() {
 function UpdateUserForm({ userId }: { userId: string }) {
   const { invalidate } = useCacheInvalidation()
 
-  const handleSubmit = async (data: UserData) => {
-    await updateUser(userId, data)
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    await updateUser(userId, new FormData(event.currentTarget))
 
     // Invalidate the cached user data
     invalidate(\`user:\${userId}\`)
@@ -225,11 +266,12 @@ function UpdateUserForm({ userId }: { userId: string }) {
           Real-time cache statistics:
         </p>
         <CodeBlock
-          code={`import { useCacheStats } from '@oxog/cachekeeper/react'
+          code={`import { formatBytes } from '@oxog/cachekeeper'
+import { useCacheStats } from '@oxog/cachekeeper/react'
 
 function CacheMonitor() {
   const stats = useCacheStats({
-    interval: 1000, // Update every second
+    refreshInterval: 1000, // Update every second (default: only on mount)
   })
 
   return (
@@ -261,30 +303,28 @@ function CacheMonitor() {
       <section className="mb-12">
         <h2 className="text-2xl font-bold text-white mb-4">withCache HOC</h2>
         <p className="text-slate-300 mb-4">
-          Higher-order component for class components:
+          Higher-order component that injects the cache as a <code className="text-sky-400">cache</code> prop:
         </p>
         <CodeBlock
-          code={`import { withCache, type WithCacheProps } from '@oxog/cachekeeper/react'
+          code={`import { Component } from 'react'
+import { withCache, type WithCacheProps } from '@oxog/cachekeeper/react'
 
-interface Props extends WithCacheProps {
+interface Props extends WithCacheProps<User> {
   userId: string
 }
 
-class UserProfileClass extends React.Component<Props> {
-  componentDidMount() {
-    const { cache } = this.props
-    cache.set('mounted', true)
-  }
-
+class UserProfileClass extends Component<Props> {
   render() {
     const { cache, userId } = this.props
     const user = cache.get(\`user:\${userId}\`)
-
     return <div>{user?.name}</div>
   }
 }
 
-export const UserProfile = withCache(UserProfileClass)`}
+// The wrapped component takes every prop except cache
+export const UserProfile = withCache(UserProfileClass)
+
+// <UserProfile userId="1" />`}
           language="tsx"
         />
       </section>
@@ -293,28 +333,35 @@ export const UserProfile = withCache(UserProfileClass)`}
       <section className="mb-12">
         <h2 className="text-2xl font-bold text-white mb-4">Multiple Caches</h2>
         <p className="text-slate-300 mb-4">
-          Use multiple cache instances with named providers:
+          There are no named providers. <code className="text-sky-400">useCache()</code> returns the nearest
+          provider's cache, so nest providers for subtrees or import other instances directly:
         </p>
         <CodeBlock
-          code={`import { CacheProvider, useCache } from '@oxog/cachekeeper/react'
+          code={`import { createCache } from '@oxog/cachekeeper'
+import { CacheProvider, useCache } from '@oxog/cachekeeper/react'
+
+export const apiCache = createCache({ strategy: 'lru', maxSize: 100 })
+export const uiCache = createCache({ strategy: 'fifo', maxSize: 50 })
 
 function App() {
   return (
-    <CacheProvider name="api" config={{ strategy: 'lru', maxSize: 100 }}>
-      <CacheProvider name="ui" config={{ strategy: 'fifo', maxSize: 50 }}>
-        <MyApp />
+    <CacheProvider cache={apiCache}>
+      <Dashboard />
+      <CacheProvider cache={uiCache}>
+        <Sidebar />
       </CacheProvider>
     </CacheProvider>
   )
 }
 
-function MyComponent() {
-  // Access specific cache by name
-  const apiCache = useCache('api')
-  const uiCache = useCache('ui')
+function Sidebar() {
+  // Nearest provider: uiCache
+  const cache = useCache()
 
-  // Or use default (innermost provider)
-  const defaultCache = useCache()
+  // Use the module export for the other one
+  const apiEntries = apiCache.size
+
+  return <aside>{cache.size} UI entries, {apiEntries} API entries</aside>
 }`}
           language="tsx"
         />
@@ -324,36 +371,37 @@ function MyComponent() {
       <section className="mb-12">
         <h2 className="text-2xl font-bold text-white mb-4">Server-Side Rendering</h2>
         <p className="text-slate-300 mb-4">
-          CacheKeeper works with SSR frameworks like Next.js:
+          The hooks read the cache synchronously during render, so data already in the cache is rendered on the
+          server. Effects (fetching, revalidation) only run in the browser. Don't share one module-level cache
+          between server requests:
         </p>
         <CodeBlock
-          code={`// pages/_app.tsx (Next.js)
-import { CacheProvider } from '@oxog/cachekeeper/react'
+          code={`// pages/_app.tsx (Next.js pages router)
+import { useState, type ComponentType } from 'react'
+import { createCache } from '@oxog/cachekeeper'
+import { CacheProvider, useCache, useCachedQuery } from '@oxog/cachekeeper/react'
 
-function MyApp({ Component, pageProps }) {
+export default function MyApp({ Component, pageProps }: { Component: ComponentType<any>; pageProps: any }) {
+  // One cache per request on the server, one per page load in the browser.
+  // checkInterval: 0 avoids a background prune timer for server-side caches.
+  const [cache] = useState(() =>
+    createCache({ maxSize: 100, checkInterval: typeof window === 'undefined' ? 0 : 60000 })
+  )
+
   return (
-    <CacheProvider
-      config={{
-        strategy: 'lru',
-        maxSize: 100,
-        // Use memory storage for SSR compatibility
-        storage: 'memory',
-      }}
-    >
+    <CacheProvider cache={cache}>
       <Component {...pageProps} />
     </CacheProvider>
   )
 }
 
-// Hydration with initial data
-function Page({ initialData }) {
-  const { data } = useCachedQuery(
-    'page-data',
-    fetchPageData,
-    { initialData }
-  )
+// Seed the cache with server data; the hooks read the cache during the first render
+function Page({ initialData }: { initialData: PageData }) {
+  const cache = useCache<PageData>()
+  if (!cache.has('page-data')) cache.set('page-data', initialData)
 
-  return <div>{data.title}</div>
+  const { data } = useCachedQuery('page-data', fetchPageData)
+  return <div>{data?.title}</div>
 }
 
 export async function getServerSideProps() {
@@ -385,15 +433,15 @@ export async function getServerSideProps() {
           <div className="p-4 bg-slate-800 rounded-lg border border-slate-700">
             <h4 className="text-sky-400 font-semibold mb-2">Use Tags for Related Data</h4>
             <p className="text-slate-300 text-sm">
-              Tag related data for easy bulk invalidation. For example, tag all
-              user-related queries with the user ID.
+              Tag related entries (with <code>set()</code> options or <code>useCachedValue</code>'s{' '}
+              <code>tags</code>) for bulk invalidation, e.g. tag all user-related entries with the user ID.
             </p>
           </div>
           <div className="p-4 bg-slate-800 rounded-lg border border-slate-700">
             <h4 className="text-sky-400 font-semibold mb-2">Invalidate After Mutations</h4>
             <p className="text-slate-300 text-sm">
-              After updating data on the server, invalidate the corresponding
-              cache entries to keep the UI in sync.
+              After updating data on the server, invalidate the corresponding cache entries, or call{' '}
+              <code>mutate()</code> so the component on screen refetches.
             </p>
           </div>
         </div>

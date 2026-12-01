@@ -34,11 +34,11 @@ export function GettingStarted() {
         <CodeBlock
           code={`import { createCache } from '@oxog/cachekeeper'
 
-// Create a cache with default settings
+// Create a cache with default settings (LRU, 1000 entries, in-memory)
 const cache = createCache()
 
 // Or with configuration
-const cache = createCache({
+const configured = createCache({
   strategy: 'lru',      // Eviction strategy
   maxSize: 100,         // Maximum number of entries
   ttl: 60000,           // Default TTL in milliseconds (1 minute)
@@ -75,10 +75,10 @@ cache.set('count', 42)`}
           code={`// Get a value (returns undefined if not found or expired)
 const value = cache.get('key')
 
-// Type-safe get
-const user = cache.get<User>('user')
+// Get with a fallback value
+const theme = cache.get('theme', 'light')
 
-// Check if key exists
+// Check if key exists (and is not expired)
 if (cache.has('key')) {
   console.log('Key exists!')
 }`}
@@ -87,14 +87,17 @@ if (cache.has('key')) {
 
         <h3 className="text-xl font-semibold text-white mb-3 mt-6">Deleting Values</h3>
         <CodeBlock
-          code={`// Delete a single key
+          code={`// Delete a single key (returns true if it existed)
 cache.delete('key')
 
-// Clear all entries
-cache.clear()
+// Delete several keys (returns the number deleted)
+cache.delete(['a', 'b'])
 
-// Delete by tag
-cache.deleteByTag('user')`}
+// Delete every entry with a tag
+cache.invalidateByTag('user')
+
+// Clear all entries
+cache.clear()`}
           language="typescript"
         />
       </section>
@@ -106,7 +109,9 @@ cache.deleteByTag('user')`}
           Control how long entries stay in the cache:
         </p>
         <CodeBlock
-          code={`// Set default TTL in config
+          code={`import { createCache } from '@oxog/cachekeeper'
+
+// Set default TTL in config
 const cache = createCache({
   ttl: 60000, // 1 minute default
 })
@@ -114,15 +119,16 @@ const cache = createCache({
 // Override TTL per entry
 cache.set('temp', 'data', { ttl: 5000 }) // 5 seconds
 
-// Check remaining TTL
-const remaining = cache.ttl('temp')
-console.log(\`\${remaining}ms remaining\`)
+// Check remaining TTL (milliseconds, or undefined without a TTL)
+const remaining = cache.getTTL('temp')
+console.log(\`\${remaining}ms remaining\`) // e.g. "5000ms remaining"
 
-// Refresh TTL
-cache.touch('temp') // Resets TTL to original value
+// Restart the TTL from now
+cache.touch('temp')
 
-// Force expire an entry
-cache.expire('temp')`}
+// Force expire an entry (emits 'expire')
+cache.expire('temp')
+console.log(cache.has('temp')) // false`}
           language="typescript"
         />
       </section>
@@ -131,10 +137,17 @@ cache.expire('temp')`}
       <section className="mb-12">
         <h2 className="text-2xl font-bold text-white mb-4">Memoization</h2>
         <p className="text-slate-300 mb-4">
-          Cache expensive computations or API calls:
+          Cache expensive computations or API calls. Concurrent async calls for the same key
+          share one in-flight factory call, and a rejected promise is not cached. Without a{' '}
+          <code className="text-sky-400">keyGenerator</code>, <code className="text-sky-400">memoize()</code>{' '}
+          derives the key from the arguments, separately for each memoized function.
         </p>
         <CodeBlock
-          code={`// getOrSet - compute only if not cached
+          code={`import { createCache } from '@oxog/cachekeeper'
+
+const cache = createCache()
+
+// getOrSet - compute only if not cached
 const user = await cache.getOrSet(
   'user:123',
   async () => {
@@ -150,7 +163,7 @@ const fetchUser = cache.memoize(
     const response = await fetch(\`/api/users/\${id}\`)
     return response.json()
   },
-  (id) => \`user:\${id}\` // Key generator
+  { keyGenerator: (id) => \`user:\${id}\`, ttl: 60000 }
 )
 
 // First call - executes function
@@ -166,32 +179,34 @@ const user2 = await fetchUser('123')`}
       <section className="mb-12">
         <h2 className="text-2xl font-bold text-white mb-4">TypeScript Support</h2>
         <p className="text-slate-300 mb-4">
-          CacheKeeper is written in TypeScript and provides full type safety:
+          CacheKeeper is written in TypeScript and ships its own type definitions. Pass a type parameter to <code className="text-sky-400">createCache</code> to type the cached values:
         </p>
         <CodeBlock
-          code={`interface User {
+          code={`import { createCache } from '@oxog/cachekeeper'
+
+interface User {
   id: string
   name: string
   email: string
 }
 
-// Type-safe cache
-const cache = createCache()
+// The type parameter types every value in this cache
+const users = createCache<User>({ maxSize: 500 })
 
-// Type inference works
-cache.set('user', { id: '1', name: 'John', email: 'john@example.com' })
+users.set('user:1', { id: '1', name: 'John', email: 'john@example.com' })
 
-// Explicit type annotation
-const user = cache.get<User>('user')
+const user = users.get('user:1') // User | undefined
 if (user) {
   console.log(user.name) // TypeScript knows this is a User
 }
 
-// Type-safe memoization
-const fetchUser = cache.memoize<User, [string]>(
-  async (id) => fetch(\`/api/users/\${id}\`).then(r => r.json()),
-  (id) => \`user:\${id}\`
-)`}
+// Memoized functions keep their argument and return types
+const fetchUser = users.memoize(
+  async (id: string): Promise<User> =>
+    fetch(\`/api/users/\${id}\`).then((r) => r.json()),
+  { keyGenerator: (id) => \`user:\${id}\` }
+)
+// fetchUser: (id: string) => Promise<User>`}
           language="typescript"
         />
       </section>

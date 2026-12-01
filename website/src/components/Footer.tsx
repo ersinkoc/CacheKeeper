@@ -1,4 +1,4 @@
-import { Github, Twitter } from 'lucide-react'
+import { Github, Package } from 'lucide-react'
 
 export function Footer() {
   return (
@@ -44,7 +44,7 @@ export function Footer() {
             <ul className="space-y-2 text-sm">
               <li>
                 <a
-                  href="https://github.com/oxog/cachekeeper"
+                  href="https://github.com/ersinkoc/CacheKeeper"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="flex items-center gap-2 text-slate-400 hover:text-white transition-colors"
@@ -55,13 +55,13 @@ export function Footer() {
               </li>
               <li>
                 <a
-                  href="https://twitter.com/oxog"
+                  href="https://www.npmjs.com/package/@oxog/cachekeeper"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="flex items-center gap-2 text-slate-400 hover:text-white transition-colors"
                 >
-                  <Twitter className="w-4 h-4" />
-                  Twitter
+                  <Package className="w-4 h-4" />
+                  npm
                 </a>
               </li>
             </ul>
