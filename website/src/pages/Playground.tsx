@@ -2,8 +2,10 @@ import { useState, useCallback, useEffect } from 'react'
 import { motion } from 'framer-motion'
 import { Play, RotateCcw, Trash2 } from 'lucide-react'
 
+import { createCache, type CacheConfig, type CacheInstance } from '@oxog/cachekeeper'
+
 const defaultCode = `// CacheKeeper Playground
-// Try out CacheKeeper right in your browser!
+// Runs the real @oxog/cachekeeper package in your browser.
 
 const cache = createCache({
   strategy: 'lru',
@@ -18,11 +20,17 @@ console.log('Get greeting:', cache.get('greeting'))
 // Set with TTL
 cache.set('temp', 'This expires soon', { ttl: 5000 })
 console.log('Temp value:', cache.get('temp'))
-console.log('TTL remaining:', cache.ttl('temp'), 'ms')
+console.log('TTL remaining:', cache.getTTL('temp'), 'ms')
 
 // Objects work too
-cache.set('user', { name: 'John', age: 30 })
+cache.set('user', { name: 'John', age: 30 }, { tags: ['users'] })
 console.log('User:', cache.get('user'))
+
+// Tags
+console.log('Keys tagged users:', cache.getKeysByTag('users'))
+
+// A miss
+console.log('Missing:', cache.get('missing'))
 
 // Check cache size
 console.log('Cache size:', cache.size)
@@ -31,84 +39,31 @@ console.log('Cache size:', cache.size)
 console.log('All keys:', cache.keys())
 
 // Stats
-const stats = cache.stats()
-console.log('Stats:', stats)
+const { hits, misses, hitRate, size } = cache.getStats()
+console.log('Stats:', { hits, misses, hitRate, size })
 `
 
-// Simple mock implementation for the playground
-const createMockCache = () => {
-  const store = new Map<string, { value: unknown; ttl?: number; createdAt: number }>()
-  let hits = 0
-  let misses = 0
+// Caches created by the previous run, destroyed before the next one
+let playgroundCaches: CacheInstance[] = []
 
-  return {
-    set: (key: string, value: unknown, options?: { ttl?: number }) => {
-      store.set(key, {
-        value,
-        ttl: options?.ttl,
-        createdAt: Date.now(),
-      })
-    },
-    get: (key: string) => {
-      const entry = store.get(key)
-      if (!entry) {
-        misses++
-        return undefined
-      }
-      if (entry.ttl && Date.now() - entry.createdAt > entry.ttl) {
-        store.delete(key)
-        misses++
-        return undefined
-      }
-      hits++
-      return entry.value
-    },
-    has: (key: string) => {
-      const entry = store.get(key)
-      if (!entry) return false
-      if (entry.ttl && Date.now() - entry.createdAt > entry.ttl) {
-        store.delete(key)
-        return false
-      }
-      return true
-    },
-    delete: (key: string) => store.delete(key),
-    clear: () => store.clear(),
-    get size() {
-      return store.size
-    },
-    keys: () => Array.from(store.keys()),
-    values: () => Array.from(store.values()).map((e) => e.value),
-    ttl: (key: string) => {
-      const entry = store.get(key)
-      if (!entry || !entry.ttl) return null
-      const remaining = entry.ttl - (Date.now() - entry.createdAt)
-      return remaining > 0 ? remaining : 0
-    },
-    stats: () => ({
-      hits,
-      misses,
-      hitRate: hits + misses > 0 ? hits / (hits + misses) : 0,
-      size: store.size,
-    }),
-  }
-}
-
-// Evaluate code in a sandboxed context
+// Evaluate code with the real createCache
 // This is an intentional use of Function constructor for the playground feature
 function evaluatePlaygroundCode(
   code: string,
-  mockCache: ReturnType<typeof createMockCache>,
   logger: { log: (...args: unknown[]) => void; error: (...args: unknown[]) => void; warn: (...args: unknown[]) => void }
 ) {
-  // Create sandboxed evaluation context
-  const sandboxedEval = (codeStr: string, createCache: () => ReturnType<typeof createMockCache>, console: typeof logger) => {
-    // Intentionally using Function for playground code execution
-    const execute = Function('createCache', 'console', codeStr)
-    return execute(createCache, console)
+  playgroundCaches.forEach((cache) => cache.destroy())
+  playgroundCaches = []
+
+  const trackedCreateCache = (config?: CacheConfig) => {
+    const cache = createCache(config)
+    playgroundCaches.push(cache)
+    return cache
   }
 
-  sandboxedEval(code, () => mockCache, logger)
+  // Intentionally using Function for playground code execution
+  const execute = Function('createCache', 'console', code)
+  return execute(trackedCreateCache, logger)
 }
 
 export function Playground() {
@@ -154,8 +109,7 @@ export function Playground() {
     }
 
     try {
-      const mockCache = createMockCache()
-      evaluatePlaygroundCode(code, mockCache, mockConsole)
+      evaluatePlaygroundCode(code, mockConsole)
       setOutput(logs)
     } catch (error) {
       setOutput([`Error: ${error instanceof Error ? error.message : String(error)}`])
@@ -268,7 +222,7 @@ export function Playground() {
               <h4 className="text-sky-400 font-medium mb-2">Core Methods</h4>
               <ul className="space-y-1 text-slate-300">
                 <li><code>cache.set(key, value, options?)</code></li>
-                <li><code>cache.get(key)</code></li>
+                <li><code>cache.get(key, default?)</code></li>
                 <li><code>cache.has(key)</code></li>
                 <li><code>cache.delete(key)</code></li>
                 <li><code>cache.clear()</code></li>
@@ -283,20 +237,25 @@ export function Playground() {
               </ul>
             </div>
             <div>
-              <h4 className="text-sky-400 font-medium mb-2">TTL Methods</h4>
+              <h4 className="text-sky-400 font-medium mb-2">TTL &amp; Tags</h4>
               <ul className="space-y-1 text-slate-300">
-                <li><code>cache.ttl(key)</code></li>
+                <li><code>cache.getTTL(key)</code></li>
+                <li><code>cache.touch(key)</code></li>
+                <li><code>cache.getKeysByTag(tag)</code></li>
+                <li><code>cache.invalidateByTag(tag)</code></li>
               </ul>
             </div>
             <div>
               <h4 className="text-sky-400 font-medium mb-2">Statistics</h4>
               <ul className="space-y-1 text-slate-300">
-                <li><code>cache.stats()</code></li>
+                <li><code>cache.getStats()</code></li>
+                <li><code>cache.hitRate</code></li>
               </ul>
             </div>
           </div>
           <p className="mt-4 text-slate-400 text-sm">
-            Note: This is a simplified playground. For the full API, install the package and use it in your project.
+            The playground runs the published <code>@oxog/cachekeeper</code> package; <code>createCache</code> and{' '}
+            <code>console</code> are provided. Code runs synchronously, so <code>await</code> is not available here.
           </p>
         </div>
       </motion.div>
