@@ -5,6 +5,33 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.1] - 2026-12-01
+
+### Fixed
+
+- React: `useCachedValue` and `useCachedQuery` re-rendered forever when given an inline
+  `fetcher`, an inline `tags` array or inline `onSuccess` / `onError` callbacks. The hooks now
+  always call the latest fetcher and callbacks and only refetch when the key (or the contents of
+  `tags`) changes; `useCallback` / `useMemo` are no longer needed.
+- Value-transforming plugins can be combined: `afterGet` hooks now run in reverse plugin order,
+  so `plugins: [compressionPlugin(), encryptionPlugin(...)]` returns the original value instead of
+  the compressed string. An `afterGet` hook that returns `null` is no longer ignored (only
+  `undefined` means "unchanged").
+- `encryptionPlugin` changed the type of values: the string `'1234'` came back as the number
+  `1234`, `'true'` as `true`, and `'null'` (or `null`) came back as the raw obfuscated string.
+  Values are now JSON-encoded before obfuscation and come back exactly as set. Values written by
+  1.1.0 are still readable (with 1.1.0's behaviour for JSON-looking strings).
+- `memoize()` ignored its `maxSize` option; it now keeps at most `maxSize` results per memoized
+  function, evicting the least recently used.
+- `CachePlugin.beforeSerialize` / `afterDeserialize` were never called. They now run when an
+  entry is written to a `storage` adapter (in plugin order) and when it is loaded back (in
+  reverse order). The built-in compression and encryption plugins no longer define these hooks:
+  values they transform in `beforeSet` are persisted in transformed form, as before.
+- `compressionPlugin` silently ignored a `threshold` below 100; any threshold is now honoured
+  (a string is still only stored compressed when that makes it shorter).
+- `loggingPlugin` printed `[Cache] HIT key undefined` when `logValues` was `false`; it now prints
+  `[Cache] HIT key`.
+
 ## [1.1.0] - 2026-11-30
 
 ### Fixed

@@ -5,7 +5,7 @@ export function APIReference() {
     <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
       <h1 className="text-4xl font-bold text-white mb-4">API Reference</h1>
       <p className="text-lg text-slate-300 mb-8">
-        API of <code className="text-sky-400">@oxog/cachekeeper</code> 1.1.0. <code className="text-sky-400">T</code> is the
+        API of <code className="text-sky-400">@oxog/cachekeeper</code> 1.1.1. <code className="text-sky-400">T</code> is the
         value type passed to <code className="text-sky-400">createCache&lt;T&gt;()</code>.
       </p>
 
@@ -158,7 +158,7 @@ console.log(entry?.accessCount, entry?.expiresAt)`} language="typescript" />
           </div>
           <div>
             <h3 className="text-xl font-semibold text-sky-400 mb-2">{"memoize(fn, options?): (...args) => R"}</h3>
-            <p className="text-slate-300 mb-2">{"Wraps a function so its results are cached. Options: keyGenerator, ttl, tags. Without keyGenerator, keys are derived from the arguments, separately for each memoized function."}</p>
+            <p className="text-slate-300 mb-2">{"Wraps a function so its results are cached. Options: keyGenerator, ttl, tags, maxSize (keep at most this many results of this function, evicting the least recently used). Without keyGenerator, keys are derived from the arguments, separately for each memoized function."}</p>
             <CodeBlock code={`const memoizedFetch = cache.memoize(
   async (id: string) => fetchUser(id),
   { keyGenerator: (id) => \`user:\${id}\`, ttl: 60000 }

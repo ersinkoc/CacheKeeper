@@ -178,7 +178,7 @@ function onPostUpdate(postId: string) {
 import { useCacheInvalidation, useCachedValue } from '@oxog/cachekeeper/react'
 
 function UserProfile({ userId }: { userId: string }) {
-  // Keep fetcher and tags referentially stable (see React Adapter docs)
+  // useCallback/useMemo are optional since 1.1.1 (inline works too)
   const fetcher = useCallback(() => fetchUser(userId), [userId])
   const tags = useMemo(() => [\`user:\${userId}\`], [userId])
 

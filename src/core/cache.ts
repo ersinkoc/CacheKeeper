@@ -231,9 +231,16 @@ export class Cache<T = unknown> implements CacheInstance<T> {
       value = updatedEntry.value
     }
 
-    // Plugin hook (also on a miss, so plugins such as the tiered cache can supply a value)
-    for (const plugin of this.plugins) {
-      value = plugin.afterGet?.(key, value) ?? value
+    // Plugin hook (also on a miss, so plugins such as the tiered cache can supply a value).
+    // Read-side hooks run in reverse order so value transforms unwind like a
+    // stack: plugins: [compression, encryption] compresses then encrypts on
+    // set, and decrypts then decompresses on get. Only `undefined` means "no
+    // change"; a hook may legitimately return null.
+    for (const plugin of this.plugins.slice().reverse()) {
+      if (plugin.afterGet) {
+        const result = plugin.afterGet(key, value)
+        if (result !== undefined) value = result
+      }
     }
 
     return value === undefined ? defaultValue : value
@@ -637,10 +644,24 @@ export class Cache<T = unknown> implements CacheInstance<T> {
     // two functions called with the same arguments never share results.
     const prefix = `__memoize_${++memoizeSequence}__`
     const setOptions: GetOrSetOptions = { ttl: options?.ttl, tags: options?.tags }
+    // maxSize: keep at most this many results of this function, least recently used first out
+    const maxSize = options?.maxSize ?? 0
+    const recent = maxSize >= 1 ? new Set<string>() : null
 
     return (...args: Args): R => {
       const key = customKeyGen ? customKeyGen(...args) : `${prefix}(${generateKeyFromArgs(args)})`
-      return this.getOrSet(key, () => fn(...args) as unknown as T, setOptions) as unknown as R
+      const result = this.getOrSet(key, () => fn(...args) as unknown as T, setOptions) as unknown as R
+      if (recent) {
+        recent.delete(key)
+        recent.add(key)
+        for (const oldest of recent) {
+          if (recent.size <= maxSize) break
+          recent.delete(oldest)
+          const entry = this._entries.get(oldest)
+          if (entry) this.evictEntry(oldest, entry, 'lru')
+        }
+      }
+      return result
     }
   }
 
@@ -1004,6 +1025,14 @@ export class Cache<T = unknown> implements CacheInstance<T> {
     let entry: CacheEntry<T> | null
     try {
       entry = normalizePersistedEntry<T>(key, deserializeEntry(raw, this.serializer))
+      if (entry) {
+        // Undo beforeSerialize transforms, last plugin first
+        let value = entry.value
+        for (const plugin of this.plugins.slice().reverse()) {
+          if (plugin.afterDeserialize) value = plugin.afterDeserialize(value)
+        }
+        entry = { ...entry, value }
+      }
     } catch {
       entry = null
     }
@@ -1032,7 +1061,11 @@ export class Cache<T = unknown> implements CacheInstance<T> {
 
     let data: string
     try {
-      data = serializeEntry(entry, this.serializer)
+      let value = entry.value
+      for (const plugin of this.plugins) {
+        if (plugin.beforeSerialize) value = plugin.beforeSerialize(value)
+      }
+      data = serializeEntry(value === entry.value ? entry : { ...entry, value }, this.serializer)
     } catch (error) {
       this.reportStorageError(error, 'set', entry.key)
       return

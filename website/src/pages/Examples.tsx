@@ -256,7 +256,7 @@ function App() {
 
 // Data fetching with the SWR pattern
 function UserProfile({ userId }: { userId: string }) {
-  // The fetcher must be stable (module scope or useCallback)
+  // useCallback is optional since 1.1.1 (an inline fetcher works too)
   const fetcher = useCallback(
     (): Promise<User> => fetch(\`/api/users/\${userId}\`).then((r) => r.json()),
     [userId]

@@ -114,14 +114,14 @@ function CachedTheme() {
       </section>
 
       <div className="mb-12 p-4 bg-yellow-500/10 rounded-lg border border-yellow-500/30">
-        <h4 className="text-yellow-400 font-semibold mb-2">Keep fetchers and options stable</h4>
+        <h4 className="text-yellow-400 font-semibold mb-2">Inline fetchers and options</h4>
         <p className="text-slate-300 text-sm">
-          In 1.1.0, <code>useCachedValue</code> and <code>useCachedQuery</code> re-run their effect whenever the{' '}
-          <code>fetcher</code>, <code>tags</code>, <code>onSuccess</code> or <code>onError</code> identity changes.
-          Passing an inline arrow function or array (e.g. <code>{'() => fetchUser(id)'}</code>) re-renders the
-          component in an endless loop. Define them at module scope or wrap them in <code>useCallback</code> /{' '}
-          <code>useMemo</code>. The hooks also do not subscribe to the cache: writes made elsewhere show up on the
-          next fetch, remount or <code>mutate()</code>.
+          Since 1.1.1 the <code>fetcher</code>, <code>onSuccess</code> and <code>onError</code> can be inline
+          functions and <code>tags</code> an inline array (e.g. <code>{'() => fetchUser(id)'}</code>): the hooks
+          always call the latest ones and only refetch when the key (or the contents of <code>tags</code>)
+          changes. 1.1.0 re-rendered such components in an endless loop, so upgrade if you rely on this. The hooks
+          do not subscribe to the cache: writes made elsewhere show up on the next fetch, remount or{' '}
+          <code>mutate()</code>.
         </p>
       </div>
 
@@ -200,7 +200,7 @@ function UserProfile({ userId }: { userId: string }) {
   // Skip a fetch if the last one started less than this many ms ago (default 2000)
   dedupingInterval: 2000,
 
-  // Callbacks (keep them stable, e.g. with useCallback)
+  // Callbacks (may be inline; the latest ones are called)
   onSuccess: handleSuccess,
   onError: handleError,
 })

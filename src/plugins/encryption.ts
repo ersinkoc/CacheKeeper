@@ -24,7 +24,10 @@ export interface EncryptionPluginOptions {
   acknowledgeInsecure?: boolean
 }
 
+/** 1.1.0 format: strings obfuscated as-is, other values as JSON (type of strings was lost) */
 const ENCRYPTION_MARKER = '\u0000ENC\u0000'
+/** 1.1.1+ format: every value is JSON-encoded before obfuscation, so types round-trip exactly */
+const ENCRYPTION_MARKER_V2 = '\u0000ENC2\u0000'
 
 /**
  * Repeating-key XOR. This is obfuscation, NOT encryption: anyone who can read
@@ -78,23 +81,10 @@ function fromBase64(base64: string): string {
 }
 
 /**
- * Encrypts a value
+ * Decrypts the payload that follows `marker`
  */
-function encrypt(value: string, key: string): string {
-  const encrypted = xorEncrypt(value, key)
-  const base64 = toBase64(encrypted)
-  return ENCRYPTION_MARKER + base64
-}
-
-/**
- * Decrypts a value
- */
-function decrypt(value: string, key: string): string {
-  if (!value.startsWith(ENCRYPTION_MARKER)) {
-    return value
-  }
-
-  const base64 = value.slice(ENCRYPTION_MARKER.length)
+function decrypt(value: string, marker: string, key: string): string {
+  const base64 = value.slice(marker.length)
   const encrypted = fromBase64(base64)
   return xorDecrypt(encrypted, key)
 }
@@ -136,50 +126,37 @@ export function encryptionPlugin<T = unknown>(
       value: T,
       setOptions?: SetOptions
     ): { value: T; options?: SetOptions } | void {
-      if (typeof value === 'string') {
-        const encrypted = encrypt(value, key)
-        return { value: encrypted as unknown as T, options: setOptions }
-      }
-      // For non-string values, serialize then encrypt
+      // JSON-encode every value (strings included) so its type survives the round trip
+      let serialized: string | undefined
       try {
-        const serialized = JSON.stringify(value)
-        const encrypted = encrypt(serialized, key)
-        return { value: encrypted as unknown as T, options: setOptions }
+        serialized = JSON.stringify(value)
       } catch {
         return undefined
       }
+      // undefined, functions and symbols have no JSON form: stored unchanged
+      if (serialized === undefined) return undefined
+      const encrypted = ENCRYPTION_MARKER_V2 + toBase64(xorEncrypt(serialized, key))
+      return { value: encrypted as unknown as T, options: setOptions }
     },
 
     afterGet(_getKey: string, value: T | undefined): T | undefined {
       if (typeof value !== 'string') return value
-      if (!value.startsWith(ENCRYPTION_MARKER)) return value
 
-      const decrypted = decrypt(value, key)
-
-      // Try to parse as JSON
-      try {
-        return JSON.parse(decrypted) as T
-      } catch {
-        return decrypted as unknown as T
+      if (value.startsWith(ENCRYPTION_MARKER_V2)) {
+        return JSON.parse(decrypt(value, ENCRYPTION_MARKER_V2, key)) as T
       }
-    },
 
-    beforeSerialize(value: T): T {
-      if (typeof value === 'string') {
-        return encrypt(value, key) as unknown as T
-      }
-      return value
-    },
-
-    afterDeserialize(value: T): T {
-      if (typeof value === 'string' && value.startsWith(ENCRYPTION_MARKER)) {
-        const decrypted = decrypt(value, key)
+      if (value.startsWith(ENCRYPTION_MARKER)) {
+        // Written by 1.1.0: strings were stored without a type, so JSON-looking
+        // strings come back parsed (as they did in 1.1.0)
+        const decrypted = decrypt(value, ENCRYPTION_MARKER, key)
         try {
           return JSON.parse(decrypted) as T
         } catch {
           return decrypted as unknown as T
         }
       }
+
       return value
     },
   }

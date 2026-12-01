@@ -5,8 +5,9 @@ import type { CachePlugin, SetOptions } from '../types'
  */
 export interface CompressionPluginOptions {
   /**
-   * Minimum size in bytes before compression is applied
-   * Default: 1024 (1KB)
+   * Minimum string length (in characters) before compression is applied.
+   * A string is only stored compressed when that makes it shorter.
+   * Default: 1024
    */
   threshold?: number
 
@@ -26,8 +27,6 @@ const RUN_MARKER = '\u0001'
  * Simple LZ compression (Run-Length Encoding variant)
  */
 function compress(input: string): string {
-  if (input.length < 100) return input // Don't compress small strings
-
   let output = ''
   let i = 0
 
@@ -115,18 +114,5 @@ export function compressionPlugin<T = unknown>(
       return value
     },
 
-    beforeSerialize(value: T): T {
-      if (typeof value === 'string' && value.length >= threshold) {
-        return compress(value) as unknown as T
-      }
-      return value
-    },
-
-    afterDeserialize(value: T): T {
-      if (typeof value === 'string' && value.startsWith(COMPRESSION_MARKER)) {
-        return decompress(value) as unknown as T
-      }
-      return value
-    },
   }
 }

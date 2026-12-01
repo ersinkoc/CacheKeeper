@@ -63,7 +63,7 @@ console.log(cache.get('report') === report) // true`}
         <div className="mt-4 p-4 bg-slate-800 rounded-lg border border-slate-700">
           <h4 className="text-sky-400 font-semibold mb-2">Options</h4>
           <ul className="list-disc list-inside text-slate-300 space-y-1 text-sm">
-            <li><code>threshold</code> - Minimum string length to try compression (default: 1024; values below 100 behave like 100)</li>
+            <li><code>threshold</code> - Minimum string length to try compression (default: 1024). A string is only stored compressed when that makes it shorter</li>
             <li><code>algorithm</code> - Only <code>'lz'</code> (the built-in run-length encoding)</li>
           </ul>
         </div>
@@ -107,7 +107,8 @@ cache.get('theme') // { mode: 'dark' }`}
             Anyone who can read the stored value and the page's JavaScript can recover it. To protect
             sensitive data, encrypt it yourself before calling <code>cache.set()</code> (for example with
             Web Crypto <code>AES-GCM</code> or Node's <code>crypto</code> module), or don't cache it at all.
-            Note also that string values which are valid JSON (such as <code>'1234'</code>) come back parsed.
+            Since 1.1.1 every value keeps its type (the string <code>'1234'</code> comes back as a string); values
+            written by 1.1.0 are still readable.
           </p>
         </div>
       </section>
@@ -141,7 +142,7 @@ cache.set('key', 'value')
 
 cache.get('key')
 // [Cache] GET key
-// [Cache] HIT key undefined
+// [Cache] HIT key
 
 cache.get('missing')
 // [Cache] GET missing
@@ -215,9 +216,11 @@ const value = cache.get('key')`}
       <section className="mb-12">
         <h2 className="text-2xl font-bold text-white mb-4">Creating Custom Plugins</h2>
         <p className="text-slate-300 mb-4">
-          A plugin is an object with a <code className="text-sky-400">name</code> and optional hooks. (The type also
-          declares <code className="text-sky-400">beforeSerialize</code> / <code className="text-sky-400">afterDeserialize</code>,
-          but the cache does not call them.)
+          A plugin is an object with a <code className="text-sky-400">name</code> and optional hooks.{' '}
+          <code className="text-sky-400">beforeSerialize</code> / <code className="text-sky-400">afterDeserialize</code>{' '}
+          run only when the cache has a <code className="text-sky-400">storage</code> adapter: on the stored value
+          (after <code className="text-sky-400">beforeSet</code>) when an entry is persisted, and on the loaded value when
+          entries are read back from storage.
         </p>
         <CodeBlock
           code={`import type { CacheEntry, CacheInstance, SetOptions } from '@oxog/cachekeeper'
@@ -240,6 +243,10 @@ interface CachePlugin<T = unknown> {
   // Return false to keep the entry
   beforeDelete?: (key: string) => boolean
   afterDelete?: (key: string, value: T) => void
+
+  // Persistence hooks (only with a storage adapter)
+  beforeSerialize?: (value: T) => T
+  afterDeserialize?: (value: T) => T
 }`}
           language="typescript"
         />
@@ -313,10 +320,12 @@ const datePlugin: CachePlugin = {
       <section className="mb-12">
         <h2 className="text-2xl font-bold text-white mb-4">Plugin Execution Order</h2>
         <p className="text-slate-300 mb-4">
-          Hooks of all plugins run in the order the plugins are listed, for writes <em>and</em> reads. Because{' '}
-          <code className="text-sky-400">afterGet</code> is not run in reverse, stacking two plugins that both
-          transform values (for example compression and <code className="text-sky-400">encryptionPlugin</code>)
-          does not round-trip correctly. Use at most one value-transforming plugin per cache:
+          Write-side hooks run in the order the plugins are listed; <code className="text-sky-400">afterGet</code>{' '}
+          (and <code className="text-sky-400">afterDeserialize</code>) run in reverse order, so value transforms unwind
+          like a stack. Stacking value-transforming plugins works:{' '}
+          <code className="text-sky-400">{'[compressionPlugin(), encryptionPlugin(...)]'}</code> compresses then
+          obfuscates on <code className="text-sky-400">set()</code>, and de-obfuscates then decompresses on{' '}
+          <code className="text-sky-400">get()</code>:
         </p>
         <CodeBlock
           code={`import { createCache } from '@oxog/cachekeeper'
@@ -334,14 +343,16 @@ const cache = createCache({
 })
 
 // set(): beforeSet 1 -> 2 -> 3, store, afterSet 1 -> 2 -> 3
-// get(): beforeGet 1 -> 2 -> 3, lookup, afterGet 1 -> 2 -> 3 (same order, not reversed)`}
+// get(): beforeGet 1 -> 2 -> 3, lookup, afterGet 3 -> 2 -> 1 (reversed)`}
           language="typescript"
         />
         <div className="mt-4 p-4 bg-slate-800 rounded-lg border border-slate-700">
           <h4 className="text-sky-400 font-semibold mb-2">Order Matters</h4>
           <p className="text-slate-300 text-sm">
-            A plugin's <code>afterGet</code> sees the value returned by the previous plugin. Put logging first
-            to see raw hits and misses. A <code>beforeSet</code> that throws aborts the <code>set()</code>, and a{' '}
+            A plugin's <code>afterGet</code> sees the value returned by the plugin listed after it. Put logging
+            first to log the values your code sets and gets; list <code>tieredPlugin</code> after
+            value-transforming plugins so values it supplies from L2 are decoded too. An <code>afterGet</code> that
+            returns <code>undefined</code> leaves the value unchanged. A <code>beforeSet</code> that throws aborts the <code>set()</code>, and a{' '}
             <code>beforeDelete</code> that returns <code>false</code> keeps the entry.
           </p>
         </div>

@@ -90,7 +90,8 @@ export function loggingPlugin<T = unknown>(
 
     afterGet(key: string, value: T | undefined): T | undefined {
       if (value !== undefined) {
-        log('debug', `HIT ${key}`, logValues ? { value } : undefined)
+        if (logValues) log('debug', `HIT ${key}`, { value })
+        else log('debug', `HIT ${key}`)
       } else {
         log('debug', `MISS ${key}`)
       }

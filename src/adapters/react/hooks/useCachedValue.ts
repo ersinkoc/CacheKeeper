@@ -61,8 +61,22 @@ export function useCachedValue<T>(
   const mountedRef = useRef(true)
   const fetchingRef = useRef(false)
 
+  // Inline fetchers, callbacks and `tags` arrays are new on every render. Keep
+  // the latest ones in refs so they do not restart the effects below (which
+  // would re-render forever); effects are keyed on the cache key and a stable
+  // serialization of the tags instead.
+  const fetcherRef = useRef(fetcher)
+  fetcherRef.current = fetcher
+  const onSuccessRef = useRef(onSuccess)
+  onSuccessRef.current = onSuccess
+  const onErrorRef = useRef(onError)
+  onErrorRef.current = onError
+  const tagsKey = tags ? JSON.stringify(tags) : ''
+  const hasFetcher = fetcher !== undefined
+
   const fetchData = useCallback(async () => {
-    if (!fetcher || fetchingRef.current) return
+    const currentFetcher = fetcherRef.current
+    if (!currentFetcher || fetchingRef.current) return
 
     fetchingRef.current = true
 
@@ -73,13 +87,13 @@ export function useCachedValue<T>(
     }))
 
     try {
-      const result = await Promise.resolve(fetcher())
+      const result = await Promise.resolve(currentFetcher())
 
       if (!mountedRef.current) return
 
       cache.set(key, result, {
         ttl,
-        tags,
+        tags: tagsKey ? (JSON.parse(tagsKey) as string[]) : undefined,
         stale: staleTime,
       })
 
@@ -90,7 +104,7 @@ export function useCachedValue<T>(
         error: null,
       })
 
-      onSuccess?.(result)
+      onSuccessRef.current?.(result)
     } catch (err) {
       if (!mountedRef.current) return
 
@@ -103,16 +117,16 @@ export function useCachedValue<T>(
         error,
       }))
 
-      onError?.(error)
+      onErrorRef.current?.(error)
     } finally {
       fetchingRef.current = false
     }
-  }, [cache, key, fetcher, ttl, staleTime, tags, onSuccess, onError])
+  }, [cache, key, ttl, staleTime, tagsKey])
 
   const refresh = useCallback(async () => {
-    if (!fetcher) return
+    if (!fetcherRef.current) return
     await fetchData()
-  }, [fetchData, fetcher])
+  }, [fetchData])
 
   const invalidate = useCallback(() => {
     cache.delete(key)
@@ -133,7 +147,7 @@ export function useCachedValue<T>(
     const cached = cache.get(key)
 
     if (cached !== undefined) {
-      setState((s) => ({ ...s, data: cached }))
+      setState((s) => (Object.is(s.data, cached) ? s : { ...s, data: cached }))
 
       // If stale, fetch in background
       if (cache.isStale(key)) {
@@ -145,12 +159,12 @@ export function useCachedValue<T>(
     }
 
     // No cached data, fetch if fetcher is provided
-    if (fetcher) {
+    if (hasFetcher) {
       fetchData().catch(() => {
         // Error is handled in fetchData
       })
     }
-  }, [key, enabled, cache, fetcher, fetchData])
+  }, [key, enabled, cache, hasFetcher, fetchData])
 
   return {
     data: state.data,

@@ -68,6 +68,16 @@ export function useCachedQuery<T>(
   const lastFetchRef = useRef(0)
   const fetchingRef = useRef(false)
 
+  // Inline fetchers and callbacks are new on every render. Keep the latest ones
+  // in refs so they do not restart the effects below (which would re-render
+  // forever).
+  const fetcherRef = useRef(fetcher)
+  fetcherRef.current = fetcher
+  const onSuccessRef = useRef(onSuccess)
+  onSuccessRef.current = onSuccess
+  const onErrorRef = useRef(onError)
+  onErrorRef.current = onError
+
   const revalidate = useCallback(async () => {
     const now = Date.now()
 
@@ -91,7 +101,7 @@ export function useCachedQuery<T>(
     }))
 
     try {
-      const result = await Promise.resolve(fetcher())
+      const result = await Promise.resolve(fetcherRef.current())
 
       if (!mountedRef.current) return
 
@@ -107,7 +117,7 @@ export function useCachedQuery<T>(
         isValidating: false,
       })
 
-      onSuccess?.(result)
+      onSuccessRef.current?.(result)
     } catch (err) {
       if (!mountedRef.current) return
 
@@ -120,11 +130,11 @@ export function useCachedQuery<T>(
         isValidating: false,
       }))
 
-      onError?.(error)
+      onErrorRef.current?.(error)
     } finally {
       fetchingRef.current = false
     }
-  }, [cache, key, fetcher, ttl, staleTime, dedupingInterval, onSuccess, onError])
+  }, [cache, key, ttl, staleTime, dedupingInterval])
 
   const mutate = useCallback(
     async (
@@ -173,11 +183,9 @@ export function useCachedQuery<T>(
     const cached = cache.get(key)
 
     if (cached !== undefined) {
-      setState((s) => ({
-        ...s,
-        data: cached,
-        isLoading: false,
-      }))
+      setState((s) =>
+        Object.is(s.data, cached) && !s.isLoading ? s : { ...s, data: cached, isLoading: false }
+      )
 
       // Revalidate if stale
       if (cache.isStale(key)) {

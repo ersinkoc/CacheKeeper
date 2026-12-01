@@ -87,6 +87,7 @@ const fetchUser = cache.memoize(
     keyGenerator: (userId) => `user:${userId}`,
     ttl: 60000,
     tags: ['users'],
+    maxSize: 500, // keep at most 500 results of this function (LRU)
   }
 )
 
@@ -164,6 +165,9 @@ function Products() {
 }
 ```
 
+The fetcher, `onSuccess` / `onError` and `tags` may be inline: the hooks use the
+latest ones and only refetch when the key (or the contents of `tags`) changes.
+
 ## Cache Strategies
 
 | Strategy | Description | Best For |
@@ -233,6 +237,11 @@ const cache = createCache({
   ],
 })
 ```
+
+`beforeSet` hooks run in the order the plugins are listed and `afterGet` hooks
+in reverse order, so value-transforming plugins (compression, obfuscation) can
+be stacked. `beforeSerialize` / `afterDeserialize` run when entries are written
+to / loaded from a `storage` adapter.
 
 ## Statistics
 

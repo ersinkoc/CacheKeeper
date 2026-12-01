@@ -91,7 +91,7 @@ import { CacheProvider, useCachedQuery } from '@oxog/cachekeeper/react'
 
 const cache = createCache({ strategy: 'lru', maxSize: 100 })
 
-// Keep the fetcher stable (module scope or useCallback)
+// Fetchers can live at module scope or be written inline
 const fetchProducts = (): Promise<Product[]> =>
   fetch('/api/products').then((r) => r.json())
 

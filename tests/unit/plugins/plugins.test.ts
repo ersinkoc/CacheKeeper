@@ -64,30 +64,6 @@ describe('Plugins', () => {
       cache.destroy()
     })
 
-    it('should handle beforeSerialize and afterDeserialize', () => {
-      const plugin = compressionPlugin<string>({ threshold: 10 })
-
-      // Test beforeSerialize with large string
-      const largeString = 'a'.repeat(100)
-      const serialized = plugin.beforeSerialize?.(largeString)
-      expect(serialized).toBeDefined()
-
-      // Test beforeSerialize with small string
-      const smallString = 'small'
-      const notSerialized = plugin.beforeSerialize?.(smallString)
-      expect(notSerialized).toBe(smallString)
-
-      // Test afterDeserialize
-      if (serialized && typeof serialized === 'string' && serialized.startsWith('\u0000LZ\u0000')) {
-        const deserialized = plugin.afterDeserialize?.(serialized)
-        expect(deserialized).toBe(largeString)
-      }
-
-      // Test afterDeserialize with non-compressed value
-      const normal = plugin.afterDeserialize?.('normal value')
-      expect(normal).toBe('normal value')
-    })
-
     it('should not compress if result is not smaller', () => {
       const cache = createCache<string>({
         plugins: [compressionPlugin({ threshold: 10 })],
@@ -276,30 +252,6 @@ describe('Plugins', () => {
       expect(undef).toBeUndefined()
     })
 
-    it('should handle beforeSerialize and afterDeserialize', () => {
-      const plugin = encryptionPlugin<string>({ key: 'my-secret-key-32' })
-
-      // Test beforeSerialize with string
-      const serialized = plugin.beforeSerialize?.('secret message')
-      expect(serialized).toBeDefined()
-      expect(typeof serialized).toBe('string')
-      expect((serialized as string).startsWith('\u0000ENC\u0000')).toBe(true)
-
-      // Test beforeSerialize with non-string value
-      const nonStringSerialized = plugin.beforeSerialize?.(12345 as unknown as string)
-      expect(nonStringSerialized).toBe(12345)
-
-      // Test afterDeserialize with encrypted value
-      if (serialized && typeof serialized === 'string') {
-        const deserialized = plugin.afterDeserialize?.(serialized)
-        expect(deserialized).toBe('secret message')
-      }
-
-      // Test afterDeserialize with non-encrypted value
-      const plainDeserialized = plugin.afterDeserialize?.('plain text')
-      expect(plainDeserialized).toBe('plain text')
-    })
-
     it('should handle circular reference in JSON during encryption', () => {
       const plugin = encryptionPlugin({ key: 'my-secret-key-32' })
 
@@ -323,42 +275,6 @@ describe('Plugins', () => {
       if (result) {
         const decrypted = plugin.afterGet?.('key', result.value)
         expect(decrypted).toBe('plain string')
-      }
-    })
-  })
-
-  describe('Encryption edge cases', () => {
-    it('should handle afterDeserialize with non-JSON value', () => {
-      const plugin = encryptionPlugin<string>({ key: 'my-secret-key-32' })
-
-      // Encrypt a plain string
-      const encrypted = plugin.beforeSerialize?.('plain string')
-
-      // afterDeserialize should return the decrypted string even if not JSON
-      if (typeof encrypted === 'string') {
-        const result = plugin.afterDeserialize?.(encrypted)
-        expect(result).toBe('plain string')
-      }
-    })
-
-    it('should handle afterDeserialize with non-encrypted string', () => {
-      const plugin = encryptionPlugin<string>({ key: 'my-secret-key-32' })
-
-      const result = plugin.afterDeserialize?.('normal string' as unknown as string)
-      expect(result).toBe('normal string')
-    })
-
-    it('should handle afterDeserialize with JSON value', () => {
-      const plugin = encryptionPlugin({ key: 'my-secret-key-32' })
-
-      // Encrypt an object (will be JSON serialized)
-      const obj = { foo: 'bar', num: 123 }
-      const setResult = plugin.beforeSet?.('key', obj)
-
-      if (setResult?.value && typeof setResult.value === 'string') {
-        // afterDeserialize should parse JSON
-        const result = plugin.afterDeserialize?.(setResult.value)
-        expect(result).toEqual(obj)
       }
     })
   })
@@ -388,13 +304,6 @@ describe('Plugins', () => {
 
       expect(cache.get('key1')).toBe(mixedString)
       cache.destroy()
-    })
-
-    it('should return original value in afterDeserialize for non-compressed', () => {
-      const plugin = compressionPlugin<string>({ threshold: 10 })
-
-      const result = plugin.afterDeserialize?.('normal string')
-      expect(result).toBe('normal string')
     })
 
     it('should return original value in afterGet for non-string', () => {
