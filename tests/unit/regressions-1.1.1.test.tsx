@@ -268,7 +268,7 @@ describe('regressions 1.1.1', () => {
 
   describe('loggingPlugin', () => {
     it('does not print "undefined" on a hit when logValues is false', () => {
-      const debug = vi.fn<unknown[], void>()
+      const debug = vi.fn<(...args: unknown[]) => void>()
       const logger = { debug, info: vi.fn(), warn: vi.fn(), error: vi.fn() }
       const cache = createCache({ checkInterval: 0, plugins: [loggingPlugin({ level: 'debug', logger })] })
       cache.set('key', 'value')

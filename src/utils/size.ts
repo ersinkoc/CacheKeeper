@@ -32,7 +32,7 @@ export function estimateSize(value: unknown): number {
       return 32
 
     case 'object':
-      return estimateObjectSize(value as object)
+      return estimateObjectSize(value)
 
     default:
       return 0

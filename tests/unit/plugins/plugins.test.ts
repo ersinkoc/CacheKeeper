@@ -260,7 +260,7 @@ describe('Plugins', () => {
       circularObj.self = circularObj
 
       // Should return undefined when serialization fails
-      const result = plugin.beforeSet?.('key', circularObj as unknown)
+      const result = plugin.beforeSet?.('key', circularObj)
       expect(result).toBeUndefined()
     })
 
