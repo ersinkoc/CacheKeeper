@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-02
+
 ### Fixed
 
 - `getOrSet()` with an async factory, and a `memoize()`d async function, returned the raw cached value instead of a promise on a cache hit, so `.then()` on the second call threw `TypeError` (only `await` worked). A hit now returns a promise when the factory is an `async` function or when the cached value was produced by a promise-returning factory; synchronous factories still return the value directly.
