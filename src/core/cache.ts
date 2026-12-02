@@ -53,6 +53,11 @@ function isPromiseLike<V>(value: unknown): value is PromiseLike<V> {
   )
 }
 
+/** True for functions declared `async` (they always return a promise). */
+function isAsyncFunction(fn: unknown): boolean {
+  return typeof fn === 'function' && fn.constructor?.name === 'AsyncFunction'
+}
+
 /**
  * Resolves the `storage` option to a persistence adapter.
  * Memory caches (the default) need no adapter: the entries map is the store.
@@ -109,6 +114,9 @@ export class Cache<T = unknown> implements CacheInstance<T> {
   private recency = new Set<string>()
   // In-flight async factories, shared by concurrent getOrSet()/memoize() callers.
   private inflight = new Map<string, Promise<T>>()
+  // Keys whose current value was produced by an async factory: getOrSet() hits
+  // for these keys return a promise, as the async overload's type promises.
+  private asyncKeys = new Set<string>()
   private strategy: EvictionStrategy<T>
   private emitter = new EventEmitter<T>()
   private stats = new StatsTracker()
@@ -272,6 +280,7 @@ export class Cache<T = unknown> implements CacheInstance<T> {
     this.markHydrationTouched(key)
     // A newer write wins over a factory that is still running for this key
     this.inflight.delete(key)
+    this.asyncKeys.delete(key)
 
     const existing = this._entries.get(key)
     const isUpdate = existing !== undefined
@@ -399,6 +408,7 @@ export class Cache<T = unknown> implements CacheInstance<T> {
     this.recency.clear()
     this.tagIndex.clear()
     this.inflight.clear()
+    this.asyncKeys.clear()
 
     const storage = this.storage
     if (storage) {
@@ -614,7 +624,10 @@ export class Cache<T = unknown> implements CacheInstance<T> {
             // Same as above for synchronous factories
           }
         }
-        return existing
+        // An async factory's caller always gets a promise, hit or miss
+        return this.asyncKeys.has(key) || isAsyncFunction(factory)
+          ? Promise.resolve(existing)
+          : existing
       }
 
       // Join a computation that is already running for this key
@@ -650,7 +663,10 @@ export class Cache<T = unknown> implements CacheInstance<T> {
     }
     const tracked: Promise<T> = Promise.resolve(result).then(
       (value) => {
-        if (settle() && !this.destroyed) this.set(key, value, options)
+        if (settle() && !this.destroyed) {
+          this.set(key, value, options)
+          if (this._entries.has(key)) this.asyncKeys.add(key)
+        }
         return value
       },
       (error: unknown) => {
@@ -677,11 +693,13 @@ export class Cache<T = unknown> implements CacheInstance<T> {
 
     return (...args: Args): R => {
       const key = customKeyGen ? customKeyGen(...args) : `${prefix}(${generateKeyFromArgs(args)})`
-      const result = this.getOrSet(
-        key,
-        () => fn(...args) as unknown as T,
-        setOptions
-      ) as unknown as R
+      // An async function's factory stays async so cache hits return promises too
+      const factory = (
+        isAsyncFunction(fn)
+          ? async () => (await fn(...args)) as unknown as T
+          : () => fn(...args) as unknown as T
+      ) as () => T
+      const result = this.getOrSet(key, factory, setOptions) as unknown as R
       if (recent) {
         recent.delete(key)
         recent.add(key)
@@ -1001,6 +1019,7 @@ export class Cache<T = unknown> implements CacheInstance<T> {
   private removeEntry(key: string): void {
     this._entries.delete(key)
     this.recency.delete(key)
+    this.asyncKeys.delete(key)
     this.tagIndex.removeKey(key)
     this.storageDelete(key)
   }
@@ -1232,6 +1251,7 @@ export class Cache<T = unknown> implements CacheInstance<T> {
     this._entries.clear()
     this.recency.clear()
     this.inflight.clear()
+    this.asyncKeys.clear()
     this.tagIndex.clear()
     this.namespaceRegistry.clear()
     this.emitter.removeAllListeners()

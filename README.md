@@ -149,7 +149,7 @@ function App() {
 }
 
 function Products() {
-  const { data, isLoading, error, mutate } = useCachedQuery(
+  const { data, isLoading, error } = useCachedQuery(
     'products',
     fetchProducts,
     {
@@ -271,7 +271,7 @@ const cache = createCache({
   checkInterval: 60000, // Expiration check interval
   storage: 'memory',   // 'memory' | 'local' | 'session' | StorageAdapter
   storageKey: 'cache', // Prefix for storage keys ('cache:' by default)
-  onStorageError: (error, { operation, key }) => {}, // Storage failure handler
+  onStorageError: (error, { operation, key }) => console.warn(operation, key, error), // Storage failure handler
   plugins: [],         // Array of plugins
 })
 ```

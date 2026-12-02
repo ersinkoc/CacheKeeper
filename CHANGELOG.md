@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `getOrSet()` with an async factory, and a `memoize()`d async function, returned the raw cached value instead of a promise on a cache hit, so `.then()` on the second call threw `TypeError` (only `await` worked). A hit now returns a promise when the factory is an `async` function or when the cached value was produced by a promise-returning factory; synchronous factories still return the value directly.
+
+### Documentation
+
+- README examples are now tested (`tests/readme/`): each TypeScript/TSX block runs (the React example renders, the storage examples use the test localStorage/sessionStorage/IndexedDB) and a drift guard fails when the README changes without the test. Two examples left bindings unused, which the package's own `noUnusedLocals`/`noUnusedParameters` settings reject: the React example no longer destructures `mutate`, and the `onStorageError` handler in the `createCache` reference now logs its arguments.
+
 ## [1.3.0] - 2026-12-02
 
 ### Fixed
