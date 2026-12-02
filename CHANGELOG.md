@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- An async `getOrSet()` / `memoize()` factory that was still running when the key was written
+  with `set()`, removed with `delete()` / `invalidateByTag()`, or the cache was `clear()`ed,
+  stored its outdated result when it finished, overwriting the newer value or bringing back the
+  removed entry. The late result is now returned to its callers but not cached, and a
+  `getOrSet()` after the invalidation starts a new factory call instead of joining the old one.
+- `restore()` ignored `maxSize` and loaded every entry of the dump; it now keeps the most recently
+  used entries, like loading from storage does.
+- `dump()` returned the cache's live entry objects and `restore()` adopted the dump's objects, so
+  a dump changed when tags were later added to or removed from the cache (and vice versa). Both
+  now copy the entries.
+
 ## [1.2.0] - 2026-12-02
 
 ### Added

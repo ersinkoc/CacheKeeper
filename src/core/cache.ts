@@ -23,7 +23,7 @@ import type {
 import { createStrategy, isEntryStale, isEntryFresh, getStrategyName } from '../strategies'
 import type { EvictionStrategy } from '../strategies'
 import { EventEmitter } from '../events/emitter'
-import { createEntry, updateEntry, accessEntry, touchEntry } from './entry'
+import { createEntry, updateEntry, accessEntry, touchEntry, cloneEntry } from './entry'
 import { StatsTracker } from './stats'
 import { TagIndex } from './tags'
 import { CacheNamespaceImpl } from './namespace'
@@ -265,6 +265,8 @@ export class Cache<T = unknown> implements CacheInstance<T> {
     }
 
     this.markHydrationTouched(key)
+    // A newer write wins over a factory that is still running for this key
+    this.inflight.delete(key)
 
     const existing = this._entries.get(key)
     const isUpdate = existing !== undefined
@@ -349,6 +351,8 @@ export class Cache<T = unknown> implements CacheInstance<T> {
     }
 
     this.markHydrationTouched(key)
+    // Invalidation also discards a factory that is still running for this key
+    this.inflight.delete(key)
 
     const entry = this._entries.get(key)
     if (!entry) {
@@ -389,6 +393,7 @@ export class Cache<T = unknown> implements CacheInstance<T> {
     this._entries.clear()
     this.recency.clear()
     this.tagIndex.clear()
+    this.inflight.clear()
 
     const storage = this.storage
     if (storage) {
@@ -617,13 +622,16 @@ export class Cache<T = unknown> implements CacheInstance<T> {
       return result
     }
 
-    const settle = (): void => {
-      if (this.inflight.get(key) === tracked) this.inflight.delete(key)
+    // set(), delete(), clear() or a forced refresh while the factory runs
+    // replace or drop this tracker; the result is then outdated and not stored.
+    const settle = (): boolean => {
+      if (this.inflight.get(key) !== tracked) return false
+      this.inflight.delete(key)
+      return true
     }
     const tracked: Promise<T> = Promise.resolve(result).then(
       (value) => {
-        settle()
-        if (!this.destroyed) this.set(key, value, options)
+        if (settle() && !this.destroyed) this.set(key, value, options)
         return value
       },
       (error: unknown) => {
@@ -1113,7 +1121,8 @@ export class Cache<T = unknown> implements CacheInstance<T> {
     return {
       version: '1.0.0',
       createdAt: now(),
-      entries: Array.from(this._entries.values()),
+      // Copies, so the dump is a snapshot that later cache changes do not alter
+      entries: Array.from(this._entries.values(), (entry) => cloneEntry(entry)),
       stats: {
         hits: this.stats.hits,
         misses: this.stats.misses,
@@ -1136,13 +1145,18 @@ export class Cache<T = unknown> implements CacheInstance<T> {
         continue
       }
 
-      this.insertEntry(entry)
-      this.persist(entry)
+      // Copy, so the cache and the dump do not share mutable entries
+      this.insertEntry(cloneEntry(entry))
     }
 
     // Least recently used first
     const byAccess = this.entriesByRecency().sort((a, b) => a.accessedAt - b.accessedAt)
     this.recency = new Set(byAccess.map((entry) => entry.key))
+
+    // Respect maxSize like hydration does: the least recently used entries go first
+    this.trimToMaxSize()
+
+    for (const entry of this._entries.values()) this.persist(entry)
   }
 
   // ===== LIFECYCLE =====
