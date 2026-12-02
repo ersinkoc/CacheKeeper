@@ -71,7 +71,9 @@ export class IndexedDBStorage implements StorageAdapter {
       const request = store.get(key)
 
       request.onerror = () => {
-        reject(new Error(`Failed to get key "${key}": ${request.error?.message ?? 'Unknown error'}`))
+        reject(
+          new Error(`Failed to get key "${key}": ${request.error?.message ?? 'Unknown error'}`)
+        )
       }
 
       request.onsuccess = () => {
@@ -94,7 +96,9 @@ export class IndexedDBStorage implements StorageAdapter {
       const request = store.put(value, key)
 
       request.onerror = () => {
-        reject(new Error(`Failed to set key "${key}": ${request.error?.message ?? 'Unknown error'}`))
+        reject(
+          new Error(`Failed to set key "${key}": ${request.error?.message ?? 'Unknown error'}`)
+        )
       }
 
       request.onsuccess = () => {
@@ -117,7 +121,9 @@ export class IndexedDBStorage implements StorageAdapter {
       const request = store.delete(key)
 
       request.onerror = () => {
-        reject(new Error(`Failed to delete key "${key}": ${request.error?.message ?? 'Unknown error'}`))
+        reject(
+          new Error(`Failed to delete key "${key}": ${request.error?.message ?? 'Unknown error'}`)
+        )
       }
 
       request.onsuccess = () => {
@@ -241,9 +247,7 @@ export function createIndexedDBStorage(options: IndexedDBStorageOptions): Storag
 /**
  * Shorthand for creating IndexedDB storage with defaults
  */
-export function indexedDBStorage(
-  options: Partial<IndexedDBStorageOptions> = {}
-): StorageAdapter {
+export function indexedDBStorage(options: Partial<IndexedDBStorageOptions> = {}): StorageAdapter {
   return new IndexedDBStorage({
     dbName: options.dbName ?? 'cachekeeper',
     storeName: options.storeName ?? 'cache',

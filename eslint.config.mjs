@@ -1,5 +1,5 @@
-import reactHooks from 'eslint-plugin-react-hooks';
-import { oxogConfig } from './eslint.base.mjs';
+import reactHooks from 'eslint-plugin-react-hooks'
+import { oxogConfig } from './eslint.base.mjs'
 
 export default [
   ...oxogConfig({ browser: true }),
@@ -12,4 +12,4 @@ export default [
       'react-hooks/exhaustive-deps': 'warn',
     },
   },
-];
+]

@@ -2,7 +2,11 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { MemoryStorage } from '../../../src/storage/memory'
 import { LocalStorageAdapter, createLocalStorage } from '../../../src/storage/local'
 import { SessionStorageAdapter, createSessionStorage } from '../../../src/storage/session'
-import { IndexedDBStorage, createIndexedDBStorage, indexedDBStorage } from '../../../src/storage/indexed-db'
+import {
+  IndexedDBStorage,
+  createIndexedDBStorage,
+  indexedDBStorage,
+} from '../../../src/storage/indexed-db'
 
 describe('Storage Adapters', () => {
   describe('MemoryStorage', () => {
@@ -488,7 +492,10 @@ describe('Storage Adapters', () => {
 
         // Now mock the transaction to throw an error
         const originalTransaction = IDBDatabase.prototype.transaction
-        vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (this: IDBDatabase, ...args: Parameters<IDBDatabase['transaction']>) {
+        vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (
+          this: IDBDatabase,
+          ...args: Parameters<IDBDatabase['transaction']>
+        ) {
           const tx = originalTransaction.apply(this, args)
           const originalObjectStore = tx.objectStore.bind(tx)
           vi.spyOn(tx, 'objectStore').mockImplementation((name: string) => {
@@ -521,7 +528,10 @@ describe('Storage Adapters', () => {
         await storage.set('init', 'value')
 
         const originalTransaction = IDBDatabase.prototype.transaction
-        vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (this: IDBDatabase, ...args: Parameters<IDBDatabase['transaction']>) {
+        vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (
+          this: IDBDatabase,
+          ...args: Parameters<IDBDatabase['transaction']>
+        ) {
           const tx = originalTransaction.apply(this, args)
           const originalObjectStore = tx.objectStore.bind(tx)
           vi.spyOn(tx, 'objectStore').mockImplementation((name: string) => {
@@ -554,7 +564,10 @@ describe('Storage Adapters', () => {
         await storage.set('key1', 'value1')
 
         const originalTransaction = IDBDatabase.prototype.transaction
-        vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (this: IDBDatabase, ...args: Parameters<IDBDatabase['transaction']>) {
+        vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (
+          this: IDBDatabase,
+          ...args: Parameters<IDBDatabase['transaction']>
+        ) {
           const tx = originalTransaction.apply(this, args)
           const originalObjectStore = tx.objectStore.bind(tx)
           vi.spyOn(tx, 'objectStore').mockImplementation((name: string) => {
@@ -587,7 +600,10 @@ describe('Storage Adapters', () => {
         await storage.set('key1', 'value1')
 
         const originalTransaction = IDBDatabase.prototype.transaction
-        vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (this: IDBDatabase, ...args: Parameters<IDBDatabase['transaction']>) {
+        vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (
+          this: IDBDatabase,
+          ...args: Parameters<IDBDatabase['transaction']>
+        ) {
           const tx = originalTransaction.apply(this, args)
           const originalObjectStore = tx.objectStore.bind(tx)
           vi.spyOn(tx, 'objectStore').mockImplementation((name: string) => {
@@ -620,7 +636,10 @@ describe('Storage Adapters', () => {
         await storage.set('key1', 'value1')
 
         const originalTransaction = IDBDatabase.prototype.transaction
-        vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (this: IDBDatabase, ...args: Parameters<IDBDatabase['transaction']>) {
+        vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (
+          this: IDBDatabase,
+          ...args: Parameters<IDBDatabase['transaction']>
+        ) {
           const tx = originalTransaction.apply(this, args)
           const originalObjectStore = tx.objectStore.bind(tx)
           vi.spyOn(tx, 'objectStore').mockImplementation((name: string) => {
@@ -653,7 +672,10 @@ describe('Storage Adapters', () => {
         await storage.set('key1', 'value1')
 
         const originalTransaction = IDBDatabase.prototype.transaction
-        vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (this: IDBDatabase, ...args: Parameters<IDBDatabase['transaction']>) {
+        vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (
+          this: IDBDatabase,
+          ...args: Parameters<IDBDatabase['transaction']>
+        ) {
           const tx = originalTransaction.apply(this, args)
           const originalObjectStore = tx.objectStore.bind(tx)
           vi.spyOn(tx, 'objectStore').mockImplementation((name: string) => {

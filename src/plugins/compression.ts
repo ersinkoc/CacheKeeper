@@ -113,6 +113,5 @@ export function compressionPlugin<T = unknown>(
       }
       return value
     },
-
   }
 }

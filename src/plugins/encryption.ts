@@ -101,9 +101,7 @@ let warned = false
  * yourself (e.g. Web Crypto `AES-GCM` or Node `crypto`) before calling
  * `cache.set()`. Pass `acknowledgeInsecure: true` to silence the warning.
  */
-export function encryptionPlugin<T = unknown>(
-  options: EncryptionPluginOptions
-): CachePlugin<T> {
+export function encryptionPlugin<T = unknown>(options: EncryptionPluginOptions): CachePlugin<T> {
   const key = options.key
 
   if (!key || key.length < 8) {

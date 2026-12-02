@@ -37,9 +37,5 @@ export function CacheProvider<T = unknown>({
   cache,
   children,
 }: CacheProviderProps<T>): ReactElement {
-  return (
-    <CacheContext.Provider value={cache}>
-      {children}
-    </CacheContext.Provider>
-  )
+  return <CacheContext.Provider value={cache}>{children}</CacheContext.Provider>
 }

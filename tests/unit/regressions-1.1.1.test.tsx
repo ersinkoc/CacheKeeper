@@ -101,7 +101,8 @@ describe('regressions 1.1.1', () => {
     it('useCachedValue uses the latest inline fetcher when the key changes', async () => {
       const cache = createCache({ checkInterval: 0 })
       const { result, rerender } = renderHook(
-        ({ id }: { id: string }) => useCachedValue(`user:${id}`, { fetcher: () => Promise.resolve(`user ${id}`) }),
+        ({ id }: { id: string }) =>
+          useCachedValue(`user:${id}`, { fetcher: () => Promise.resolve(`user ${id}`) }),
         { wrapper: wrapperFor(cache), initialProps: { id: '1' } }
       )
       await waitFor(() => expect(result.current.data).toBe('user 1'))
@@ -182,7 +183,9 @@ describe('regressions 1.1.1', () => {
       const legacy = (plain: string) =>
         '\u0000ENC\u0000' +
         Buffer.from(
-          [...plain].map((ch, i) => String.fromCharCode(ch.charCodeAt(0) ^ KEY.charCodeAt(i % KEY.length))).join(''),
+          [...plain]
+            .map((ch, i) => String.fromCharCode(ch.charCodeAt(0) ^ KEY.charCodeAt(i % KEY.length)))
+            .join(''),
           'utf-8'
         ).toString('base64')
       expect(plugin.afterGet?.('k', legacy('{"a":1}'))).toEqual({ a: 1 })
@@ -257,7 +260,10 @@ describe('regressions 1.1.1', () => {
 
   describe('compressionPlugin threshold', () => {
     it('honours thresholds below 100', () => {
-      const cache = createCache({ checkInterval: 0, plugins: [compressionPlugin({ threshold: 10 })] })
+      const cache = createCache({
+        checkInterval: 0,
+        plugins: [compressionPlugin({ threshold: 10 })],
+      })
       const value = 'b'.repeat(50)
       cache.set('s', value)
       expect(cache.getEntry('s')?.value).not.toBe(value)
@@ -270,7 +276,10 @@ describe('regressions 1.1.1', () => {
     it('does not print "undefined" on a hit when logValues is false', () => {
       const debug = vi.fn<(...args: unknown[]) => void>()
       const logger = { debug, info: vi.fn(), warn: vi.fn(), error: vi.fn() }
-      const cache = createCache({ checkInterval: 0, plugins: [loggingPlugin({ level: 'debug', logger })] })
+      const cache = createCache({
+        checkInterval: 0,
+        plugins: [loggingPlugin({ level: 'debug', logger })],
+      })
       cache.set('key', 'value')
       cache.get('key')
       const hit = debug.mock.calls.find((args) => String(args[0]).includes('HIT'))

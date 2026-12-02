@@ -1,5 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { SWRStrategy, createSWRStrategy, isEntryStale, isEntryFresh } from '../../../src/strategies/swr'
+import {
+  SWRStrategy,
+  createSWRStrategy,
+  isEntryStale,
+  isEntryFresh,
+} from '../../../src/strategies/swr'
 import type { CacheEntry, EvictionContext } from '../../../src/types'
 
 describe('SWR Strategy', () => {
@@ -11,7 +16,11 @@ describe('SWR Strategy', () => {
     vi.useRealTimers()
   })
 
-  const createEntry = <T>(key: string, value: T, options: Partial<CacheEntry<T>> = {}): CacheEntry<T> => ({
+  const createEntry = <T>(
+    key: string,
+    value: T,
+    options: Partial<CacheEntry<T>> = {}
+  ): CacheEntry<T> => ({
     key,
     value,
     createdAt: Date.now(),

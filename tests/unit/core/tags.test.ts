@@ -18,9 +18,13 @@ describe('Tags', () => {
 
   describe('Setting Tags', () => {
     it('should set tags when creating entry', () => {
-      cache.set('product:1', { name: 'Widget' }, {
-        tags: ['products', 'electronics'],
-      })
+      cache.set(
+        'product:1',
+        { name: 'Widget' },
+        {
+          tags: ['products', 'electronics'],
+        }
+      )
 
       const tags = cache.getTags('product:1')
       expect(tags).toContain('products')
@@ -39,9 +43,13 @@ describe('Tags', () => {
 
   describe('Adding Tags', () => {
     it('should add tags to existing entry', () => {
-      cache.set('product:1', { name: 'Widget' }, {
-        tags: ['products'],
-      })
+      cache.set(
+        'product:1',
+        { name: 'Widget' },
+        {
+          tags: ['products'],
+        }
+      )
 
       cache.addTags('product:1', ['featured', 'sale'])
 
@@ -52,9 +60,13 @@ describe('Tags', () => {
     })
 
     it('should not duplicate tags', () => {
-      cache.set('product:1', { name: 'Widget' }, {
-        tags: ['products'],
-      })
+      cache.set(
+        'product:1',
+        { name: 'Widget' },
+        {
+          tags: ['products'],
+        }
+      )
 
       cache.addTags('product:1', ['products', 'featured'])
 
@@ -70,9 +82,13 @@ describe('Tags', () => {
 
   describe('Removing Tags', () => {
     it('should remove tags from entry', () => {
-      cache.set('product:1', { name: 'Widget' }, {
-        tags: ['products', 'electronics', 'featured'],
-      })
+      cache.set(
+        'product:1',
+        { name: 'Widget' },
+        {
+          tags: ['products', 'electronics', 'featured'],
+        }
+      )
 
       cache.removeTags('product:1', ['featured'])
 
@@ -83,9 +99,13 @@ describe('Tags', () => {
     })
 
     it('should handle removing nonexistent tags', () => {
-      cache.set('product:1', { name: 'Widget' }, {
-        tags: ['products'],
-      })
+      cache.set(
+        'product:1',
+        { name: 'Widget' },
+        {
+          tags: ['products'],
+        }
+      )
 
       cache.removeTags('product:1', ['nonexistent'])
 
@@ -341,7 +361,7 @@ describe('TagIndex Direct Tests', () => {
       tagIndex.addTags('key1', ['tag1', 'tag2'])
 
       const tags = tagIndex.getTags('key1')
-      expect(tags.filter(t => t === 'tag1').length).toBe(1)
+      expect(tags.filter((t) => t === 'tag1').length).toBe(1)
       expect(tags).toContain('tag2')
     })
   })

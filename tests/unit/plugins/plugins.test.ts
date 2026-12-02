@@ -119,9 +119,7 @@ describe('Plugins', () => {
         expect.stringContaining('SET'),
         expect.anything()
       )
-      expect(mockLogger.debug).toHaveBeenCalledWith(
-        expect.stringContaining('GET'),
-      )
+      expect(mockLogger.debug).toHaveBeenCalledWith(expect.stringContaining('GET'))
 
       cache.destroy()
     })

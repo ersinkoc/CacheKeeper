@@ -617,7 +617,9 @@ describe('Cache', () => {
     it('should return undefined for non-existent key', () => {
       const cache = createCache<string>()
 
-      const entry = (cache as unknown as { getEntry: (key: string) => unknown }).getEntry('nonexistent')
+      const entry = (cache as unknown as { getEntry: (key: string) => unknown }).getEntry(
+        'nonexistent'
+      )
       expect(entry).toBeUndefined()
 
       cache.destroy()

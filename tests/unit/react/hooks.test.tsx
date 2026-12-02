@@ -133,9 +133,7 @@ describe('React Hooks', () => {
     })
 
     it('should refresh data when refresh is called', async () => {
-      const fetcher = vi.fn()
-        .mockResolvedValueOnce('first')
-        .mockResolvedValueOnce('second')
+      const fetcher = vi.fn().mockResolvedValueOnce('first').mockResolvedValueOnce('second')
 
       const { result } = renderHook(
         () =>
@@ -179,10 +177,7 @@ describe('React Hooks', () => {
     it('should fetch data on mount', async () => {
       const fetcher = vi.fn().mockResolvedValue('fetched')
 
-      const { result } = renderHook(
-        () => useCachedQuery<string>('key1', fetcher),
-        { wrapper }
-      )
+      const { result } = renderHook(() => useCachedQuery<string>('key1', fetcher), { wrapper })
 
       expect(result.current.isLoading).toBe(true)
 
@@ -196,10 +191,7 @@ describe('React Hooks', () => {
       cache.set('key1', 'cached', { stale: 60000 })
       const fetcher = vi.fn().mockResolvedValue('fetched')
 
-      const { result } = renderHook(
-        () => useCachedQuery<string>('key1', fetcher),
-        { wrapper }
-      )
+      const { result } = renderHook(() => useCachedQuery<string>('key1', fetcher), { wrapper })
 
       // Should immediately return cached data
       expect(result.current.data).toBe('cached')
@@ -209,10 +201,7 @@ describe('React Hooks', () => {
     it('should mutate data optimistically', async () => {
       const fetcher = vi.fn().mockResolvedValue('fetched')
 
-      const { result } = renderHook(
-        () => useCachedQuery<string>('key1', fetcher),
-        { wrapper }
-      )
+      const { result } = renderHook(() => useCachedQuery<string>('key1', fetcher), { wrapper })
 
       await waitFor(() => {
         expect(result.current.data).toBe('fetched')
@@ -228,10 +217,9 @@ describe('React Hooks', () => {
     it('should mutate with function', async () => {
       const fetcher = vi.fn().mockResolvedValue({ count: 1 })
 
-      const { result } = renderHook(
-        () => useCachedQuery<{ count: number }>('key1', fetcher),
-        { wrapper }
-      )
+      const { result } = renderHook(() => useCachedQuery<{ count: number }>('key1', fetcher), {
+        wrapper,
+      })
 
       await waitFor(() => {
         expect(result.current.data?.count).toBe(1)
@@ -250,10 +238,7 @@ describe('React Hooks', () => {
       const error = new Error('Fetch failed')
       const fetcher = vi.fn().mockRejectedValue(error)
 
-      const { result } = renderHook(
-        () => useCachedQuery<string>('error-key', fetcher),
-        { wrapper }
-      )
+      const { result } = renderHook(() => useCachedQuery<string>('error-key', fetcher), { wrapper })
 
       await waitFor(() => {
         expect(result.current.error).toBeTruthy()
@@ -265,10 +250,7 @@ describe('React Hooks', () => {
       const onSuccess = vi.fn()
       const fetcher = vi.fn().mockResolvedValue('data')
 
-      renderHook(
-        () => useCachedQuery<string>('success-key', fetcher, { onSuccess }),
-        { wrapper }
-      )
+      renderHook(() => useCachedQuery<string>('success-key', fetcher, { onSuccess }), { wrapper })
 
       await waitFor(() => {
         expect(onSuccess).toHaveBeenCalledWith('data')
@@ -280,10 +262,7 @@ describe('React Hooks', () => {
       const error = new Error('Failed')
       const fetcher = vi.fn().mockRejectedValue(error)
 
-      renderHook(
-        () => useCachedQuery<string>('error-key2', fetcher, { onError }),
-        { wrapper }
-      )
+      renderHook(() => useCachedQuery<string>('error-key2', fetcher, { onError }), { wrapper })
 
       await waitFor(() => {
         expect(onError).toHaveBeenCalled()
@@ -291,14 +270,11 @@ describe('React Hooks', () => {
     })
 
     it('should mutate with undefined to revalidate', async () => {
-      const fetcher = vi.fn()
-        .mockResolvedValueOnce('first')
-        .mockResolvedValueOnce('second')
+      const fetcher = vi.fn().mockResolvedValueOnce('first').mockResolvedValueOnce('second')
 
-      const { result } = renderHook(
-        () => useCachedQuery<string>('revalidate-key', fetcher),
-        { wrapper }
-      )
+      const { result } = renderHook(() => useCachedQuery<string>('revalidate-key', fetcher), {
+        wrapper,
+      })
 
       await waitFor(() => {
         expect(result.current.data).toBe('first')
@@ -321,10 +297,9 @@ describe('React Hooks', () => {
     it('should mutate with promise', async () => {
       const fetcher = vi.fn().mockResolvedValue('initial')
 
-      const { result } = renderHook(
-        () => useCachedQuery<string>('promise-key', fetcher),
-        { wrapper }
-      )
+      const { result } = renderHook(() => useCachedQuery<string>('promise-key', fetcher), {
+        wrapper,
+      })
 
       await waitFor(() => {
         expect(result.current.data).toBe('initial')
@@ -340,10 +315,9 @@ describe('React Hooks', () => {
     it('should handle non-Error rejections', async () => {
       const fetcher = vi.fn().mockRejectedValue('string error')
 
-      const { result } = renderHook(
-        () => useCachedQuery<string>('string-error-key', fetcher),
-        { wrapper }
-      )
+      const { result } = renderHook(() => useCachedQuery<string>('string-error-key', fetcher), {
+        wrapper,
+      })
 
       await waitFor(() => {
         expect(result.current.error).toBeTruthy()
@@ -356,9 +330,10 @@ describe('React Hooks', () => {
       const fetcher = vi.fn().mockResolvedValue('data')
 
       const { unmount } = renderHook(
-        () => useCachedQuery<string>('focus-key', fetcher, {
-          revalidateOnFocus: true,
-        }),
+        () =>
+          useCachedQuery<string>('focus-key', fetcher, {
+            revalidateOnFocus: true,
+          }),
         { wrapper }
       )
 
@@ -375,9 +350,10 @@ describe('React Hooks', () => {
       const fetcher = vi.fn().mockResolvedValue('data')
 
       const { unmount } = renderHook(
-        () => useCachedQuery<string>('online-key', fetcher, {
-          revalidateOnReconnect: true,
-        }),
+        () =>
+          useCachedQuery<string>('online-key', fetcher, {
+            revalidateOnReconnect: true,
+          }),
         { wrapper }
       )
 
@@ -393,9 +369,10 @@ describe('React Hooks', () => {
       const fetcher = vi.fn().mockResolvedValue('data')
 
       const { result } = renderHook(
-        () => useCachedQuery<string>('dedupe-key', fetcher, {
-          dedupingInterval: 5000,
-        }),
+        () =>
+          useCachedQuery<string>('dedupe-key', fetcher, {
+            dedupingInterval: 5000,
+          }),
         { wrapper }
       )
 
@@ -419,9 +396,10 @@ describe('React Hooks', () => {
       const fetcher = vi.fn().mockResolvedValue('data')
 
       const { unmount } = renderHook(
-        () => useCachedQuery<string>('focus-cleanup-key', fetcher, {
-          revalidateOnFocus: true,
-        }),
+        () =>
+          useCachedQuery<string>('focus-cleanup-key', fetcher, {
+            revalidateOnFocus: true,
+          }),
         { wrapper }
       )
 
@@ -433,7 +411,7 @@ describe('React Hooks', () => {
 
       // Verify cleanup was called
       const focusCleanupCalls = removeEventListenerSpy.mock.calls.filter(
-        call => call[0] === 'focus'
+        (call) => call[0] === 'focus'
       )
       expect(focusCleanupCalls.length).toBeGreaterThan(0)
 
@@ -445,9 +423,10 @@ describe('React Hooks', () => {
       const fetcher = vi.fn().mockResolvedValue('data')
 
       const { unmount } = renderHook(
-        () => useCachedQuery<string>('online-cleanup-key', fetcher, {
-          revalidateOnReconnect: true,
-        }),
+        () =>
+          useCachedQuery<string>('online-cleanup-key', fetcher, {
+            revalidateOnReconnect: true,
+          }),
         { wrapper }
       )
 
@@ -459,7 +438,7 @@ describe('React Hooks', () => {
 
       // Verify cleanup was called
       const onlineCleanupCalls = removeEventListenerSpy.mock.calls.filter(
-        call => call[0] === 'online'
+        (call) => call[0] === 'online'
       )
       expect(onlineCleanupCalls.length).toBeGreaterThan(0)
 
@@ -471,9 +450,10 @@ describe('React Hooks', () => {
       const fetcher = vi.fn().mockResolvedValue('data')
 
       const { unmount } = renderHook(
-        () => useCachedQuery<string>('interval-setup-key', fetcher, {
-          revalidateInterval: 5000,
-        }),
+        () =>
+          useCachedQuery<string>('interval-setup-key', fetcher, {
+            revalidateInterval: 5000,
+          }),
         { wrapper }
       )
 
@@ -493,9 +473,10 @@ describe('React Hooks', () => {
       const fetcher = vi.fn().mockResolvedValue('data')
 
       const { unmount } = renderHook(
-        () => useCachedQuery<string>('interval-cleanup-key', fetcher, {
-          revalidateInterval: 5000,
-        }),
+        () =>
+          useCachedQuery<string>('interval-cleanup-key', fetcher, {
+            revalidateInterval: 5000,
+          }),
         { wrapper }
       )
 
@@ -570,10 +551,7 @@ describe('React Hooks', () => {
     it('should update stats periodically', async () => {
       vi.useFakeTimers()
 
-      const { result } = renderHook(
-        () => useCacheStats({ refreshInterval: 1000 }),
-        { wrapper }
-      )
+      const { result } = renderHook(() => useCacheStats({ refreshInterval: 1000 }), { wrapper })
 
       const initialSize = result.current.size
 

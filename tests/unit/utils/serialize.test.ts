@@ -81,7 +81,10 @@ describe('Serialization Utils', () => {
         tags: ['user'],
       })
 
-      const entry = deserializeEntry(serializedEntry, defaultSerializer as Serializer<{ name: string }>)
+      const entry = deserializeEntry(
+        serializedEntry,
+        defaultSerializer as Serializer<{ name: string }>
+      )
 
       expect(entry.key).toBe('user:1')
       expect(entry.value).toEqual({ name: 'John' })

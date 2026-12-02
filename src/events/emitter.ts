@@ -9,10 +9,7 @@ export class EventEmitter<T = unknown> {
   /**
    * Subscribe to an event
    */
-  on<E extends CacheEvent>(
-    event: E,
-    handler: (payload: CacheEventMap<T>[E]) => void
-  ): Unsubscribe {
+  on<E extends CacheEvent>(event: E, handler: (payload: CacheEventMap<T>[E]) => void): Unsubscribe {
     let handlers = this.listeners.get(event)
     if (!handlers) {
       handlers = new Set()
@@ -26,10 +23,7 @@ export class EventEmitter<T = unknown> {
   /**
    * Unsubscribe from an event
    */
-  off<E extends CacheEvent>(
-    event: E,
-    handler: (payload: CacheEventMap<T>[E]) => void
-  ): void {
+  off<E extends CacheEvent>(event: E, handler: (payload: CacheEventMap<T>[E]) => void): void {
     const handlers = this.listeners.get(event)
     if (handlers) {
       handlers.delete(handler as (payload: unknown) => void)
@@ -42,10 +36,7 @@ export class EventEmitter<T = unknown> {
   /**
    * Subscribe to an event once
    */
-  once<E extends CacheEvent>(
-    event: E,
-    handler: (payload: CacheEventMap<T>[E]) => void
-  ): void {
+  once<E extends CacheEvent>(event: E, handler: (payload: CacheEventMap<T>[E]) => void): void {
     const wrapper = (payload: CacheEventMap<T>[E]) => {
       this.off(event, wrapper)
       handler(payload)

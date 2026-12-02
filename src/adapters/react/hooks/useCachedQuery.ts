@@ -137,9 +137,7 @@ export function useCachedQuery<T>(
   }, [cache, key, ttl, staleTime, dedupingInterval])
 
   const mutate = useCallback(
-    async (
-      data?: T | Promise<T> | ((current: T | undefined) => T)
-    ): Promise<void> => {
+    async (data?: T | Promise<T> | ((current: T | undefined) => T)): Promise<void> => {
       if (data === undefined) {
         // Just revalidate
         await revalidate()

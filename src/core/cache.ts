@@ -27,7 +27,13 @@ import { createEntry, updateEntry, accessEntry, touchEntry, cloneEntry } from '.
 import { StatsTracker } from './stats'
 import { TagIndex } from './tags'
 import { CacheNamespaceImpl } from './namespace'
-import { isExpired, now, getRemainingTTL, getExpirationDate, calculateExpiresAt } from '../utils/time'
+import {
+  isExpired,
+  now,
+  getRemainingTTL,
+  getExpirationDate,
+  calculateExpiresAt,
+} from '../utils/time'
 import { isValidKey, generateKeyFromArgs } from '../utils/key'
 import { defaultSerializer, serializeEntry, deserializeEntry } from '../utils/serialize'
 import { estimateSize } from '../utils/size'
@@ -88,8 +94,7 @@ function normalizePersistedEntry<T>(key: string, raw: unknown): CacheEntry<T> | 
     staleTime: optionalNumber(e.staleTime),
     tags: e.tags.filter((tag): tag is string => typeof tag === 'string'),
     namespace: typeof e.namespace === 'string' ? e.namespace : undefined,
-    metadata:
-      typeof e.metadata === 'object' && e.metadata !== null ? e.metadata : undefined,
+    metadata: typeof e.metadata === 'object' && e.metadata !== null ? e.metadata : undefined,
   }
 }
 
@@ -590,11 +595,7 @@ export class Cache<T = unknown> implements CacheInstance<T> {
 
   getOrSet(key: string, factory: () => T, options?: GetOrSetOptions): T
   getOrSet(key: string, factory: () => Promise<T>, options?: GetOrSetOptions): Promise<T>
-  getOrSet(
-    key: string,
-    factory: () => T | Promise<T>,
-    options?: GetOrSetOptions
-  ): T | Promise<T> {
+  getOrSet(key: string, factory: () => T | Promise<T>, options?: GetOrSetOptions): T | Promise<T> {
     this.ensureNotDestroyed()
 
     // Force refresh bypasses cache
@@ -676,7 +677,11 @@ export class Cache<T = unknown> implements CacheInstance<T> {
 
     return (...args: Args): R => {
       const key = customKeyGen ? customKeyGen(...args) : `${prefix}(${generateKeyFromArgs(args)})`
-      const result = this.getOrSet(key, () => fn(...args) as unknown as T, setOptions) as unknown as R
+      const result = this.getOrSet(
+        key,
+        () => fn(...args) as unknown as T,
+        setOptions
+      ) as unknown as R
       if (recent) {
         recent.delete(key)
         recent.add(key)
@@ -955,7 +960,11 @@ export class Cache<T = unknown> implements CacheInstance<T> {
     }
   }
 
-  private evictEntry(key: string, entry: CacheEntry<T>, strategy: CacheStrategy | 'memory' | 'custom'): void {
+  private evictEntry(
+    key: string,
+    entry: CacheEntry<T>,
+    strategy: CacheStrategy | 'memory' | 'custom'
+  ): void {
     this.removeEntry(key)
     this.stats.recordEviction()
 

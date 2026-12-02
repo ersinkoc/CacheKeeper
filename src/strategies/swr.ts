@@ -71,7 +71,9 @@ export function isEntryStale<T>(entry: CacheEntry<T>): boolean {
     return false
   }
   const currentTime = now()
-  return currentTime >= entry.staleAt && (entry.expiresAt === undefined || currentTime < entry.expiresAt)
+  return (
+    currentTime >= entry.staleAt && (entry.expiresAt === undefined || currentTime < entry.expiresAt)
+  )
 }
 
 /**

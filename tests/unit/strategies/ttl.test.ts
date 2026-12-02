@@ -11,7 +11,11 @@ describe('TTL Strategy', () => {
     vi.useRealTimers()
   })
 
-  const createEntry = <T>(key: string, value: T, options: Partial<CacheEntry<T>> = {}): CacheEntry<T> => ({
+  const createEntry = <T>(
+    key: string,
+    value: T,
+    options: Partial<CacheEntry<T>> = {}
+  ): CacheEntry<T> => ({
     key,
     value,
     createdAt: Date.now(),

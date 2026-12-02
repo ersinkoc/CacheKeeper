@@ -7,7 +7,11 @@ const react = require('@oxog/cachekeeper/react')
 assert.equal(typeof react.CacheProvider, 'function')
 
 const storage = createMemoryStorage()
-const cache = createCache({ storage, checkInterval: 0, plugins: [compressionPlugin({ threshold: 10 })] })
+const cache = createCache({
+  storage,
+  checkInterval: 0,
+  plugins: [compressionPlugin({ threshold: 10 })],
+})
 const value = `${'a'.repeat(200)}\u0001${'b'.repeat(200)}`
 cache.set('k', value)
 assert.equal(cache.get('k'), value)

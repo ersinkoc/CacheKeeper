@@ -15,7 +15,10 @@ const factory = async () => {
   calls++
   return 'v'
 }
-assert.deepEqual(await Promise.all([cache.getOrSet('k', factory), cache.getOrSet('k', factory)]), ['v', 'v'])
+assert.deepEqual(await Promise.all([cache.getOrSet('k', factory), cache.getOrSet('k', factory)]), [
+  'v',
+  'v',
+])
 assert.equal(calls, 1)
 cache.destroy()
 
@@ -33,7 +36,9 @@ second.destroy()
 const tiered = createCache({
   maxSize: 1,
   checkInterval: 0,
-  plugins: [tieredPlugin({ l1: { storage: 'memory', maxSize: 1 }, l2: { storage: 'memory', maxSize: 10 } })],
+  plugins: [
+    tieredPlugin({ l1: { storage: 'memory', maxSize: 1 }, l2: { storage: 'memory', maxSize: 10 } }),
+  ],
 })
 tiered.set('a', 1)
 tiered.set('b', 2)

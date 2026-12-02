@@ -108,10 +108,7 @@ describe('Namespace', () => {
     })
 
     it('should support deeply nested namespaces', () => {
-      const deepNs = cache
-        .namespace('level1')
-        .namespace('level2')
-        .namespace('level3')
+      const deepNs = cache.namespace('level1').namespace('level2').namespace('level3')
 
       expect(deepNs.fullPath).toBe('level1:level2:level3')
 

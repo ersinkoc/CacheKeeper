@@ -56,7 +56,10 @@ describe('Size Utilities', () => {
     })
 
     it('should estimate nested array size', () => {
-      const arr = [[1, 2], [3, 4]]
+      const arr = [
+        [1, 2],
+        [3, 4],
+      ]
       const size = estimateSize(arr)
       expect(size).toBeGreaterThan(0)
     })

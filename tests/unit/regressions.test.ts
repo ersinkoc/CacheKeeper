@@ -130,7 +130,12 @@ describe('regressions', () => {
 
   describe('stale-while-revalidate', () => {
     it('is fresh again after a background revalidation', async () => {
-      const cache = createCache<string>({ strategy: 'swr', staleTime: 1000, ttl: 60000, checkInterval: 0 })
+      const cache = createCache<string>({
+        strategy: 'swr',
+        staleTime: 1000,
+        ttl: 60000,
+        checkInterval: 0,
+      })
       const fetcher = vi.fn(async () => 'v')
 
       await cache.getOrSet('k', fetcher)
@@ -211,7 +216,9 @@ describe('regressions', () => {
 
     it('distinguishes argument types and boundaries', () => {
       const cache = createCache({ checkInterval: 0 })
-      const describeArgs = cache.memoize((...args: unknown[]) => args.map((a) => typeof a).join(','))
+      const describeArgs = cache.memoize((...args: unknown[]) =>
+        args.map((a) => typeof a).join(',')
+      )
 
       expect(describeArgs(1)).toBe('number')
       expect(describeArgs('1')).toBe('string')
@@ -247,7 +254,10 @@ describe('regressions', () => {
 
     it('lets the logging plugin report misses', () => {
       const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }
-      const cache = createCache({ checkInterval: 0, plugins: [loggingPlugin({ level: 'debug', logger })] })
+      const cache = createCache({
+        checkInterval: 0,
+        plugins: [loggingPlugin({ level: 'debug', logger })],
+      })
       cache.get('missing')
       expect(logger.debug).toHaveBeenCalledWith('[Cache] MISS missing')
       cache.destroy()
@@ -268,7 +278,10 @@ describe('regressions', () => {
 
   describe('compression plugin', () => {
     it('round-trips strings that contain the run marker character', () => {
-      const cache = createCache<string>({ checkInterval: 0, plugins: [compressionPlugin({ threshold: 10 })] })
+      const cache = createCache<string>({
+        checkInterval: 0,
+        plugins: [compressionPlugin({ threshold: 10 })],
+      })
       const value = `${'a'.repeat(500)}\u0001\u0002xyz${'b'.repeat(500)}`
       cache.set('k', value)
       expect(cache.get('k')).toBe(value)
@@ -294,7 +307,11 @@ describe('regressions', () => {
     })
 
     it("persists to localStorage with storage: 'local' and storageKey", () => {
-      const cache = createCache<string>({ storage: 'local', storageKey: 'my-app', checkInterval: 0 })
+      const cache = createCache<string>({
+        storage: 'local',
+        storageKey: 'my-app',
+        checkInterval: 0,
+      })
       cache.set('token', 'abc')
       expect(localStorage.getItem('my-app:token')).toContain('abc')
       cache.clear()
@@ -410,7 +427,11 @@ describe('regressions', () => {
       seed.set('c', '3')
       seed.destroy()
 
-      const mixed: StorageAdapter = { ...backing, keys: () => backing.keys(), get: async (key) => backing.get(key) }
+      const mixed: StorageAdapter = {
+        ...backing,
+        keys: () => backing.keys(),
+        get: async (key) => backing.get(key),
+      }
       Object.assign(mixed, {
         set: (k: string, v: string) => backing.set(k, v),
         delete: (k: string) => backing.delete(k),
@@ -426,7 +447,12 @@ describe('regressions', () => {
       const onStorageError = vi.fn()
 
       createCache({
-        storage: { ...createMemoryStorage(), keys: () => { throw new Error('keys') } },
+        storage: {
+          ...createMemoryStorage(),
+          keys: () => {
+            throw new Error('keys')
+          },
+        },
         onStorageError,
         checkInterval: 0,
       }).destroy()
@@ -465,21 +491,36 @@ describe('regressions', () => {
       })
       asyncWriteFails.set('k', 1)
       await vi.waitFor(() =>
-        expect(onStorageError).toHaveBeenLastCalledWith(expect.any(Error), { operation: 'set', key: 'k' })
+        expect(onStorageError).toHaveBeenLastCalledWith(expect.any(Error), {
+          operation: 'set',
+          key: 'k',
+        })
       )
       asyncWriteFails.destroy()
 
-      const unserializable = createCache({ storage: createMemoryStorage(), onStorageError, checkInterval: 0 })
+      const unserializable = createCache({
+        storage: createMemoryStorage(),
+        onStorageError,
+        checkInterval: 0,
+      })
       unserializable.set('big', 1n)
       expect(unserializable.get('big')).toBe(1n)
-      expect(onStorageError).toHaveBeenLastCalledWith(expect.any(TypeError), { operation: 'set', key: 'big' })
+      expect(onStorageError).toHaveBeenLastCalledWith(expect.any(TypeError), {
+        operation: 'set',
+        key: 'big',
+      })
       unserializable.destroy()
     })
 
     it('warns on storage failures when no onStorageError handler is set', () => {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
       const cache = createCache({
-        storage: { ...createMemoryStorage(), delete: () => { throw new Error('delete') } },
+        storage: {
+          ...createMemoryStorage(),
+          delete: () => {
+            throw new Error('delete')
+          },
+        },
         checkInterval: 0,
       })
       cache.set('k', 1)
@@ -496,7 +537,7 @@ describe('regressions', () => {
       cache.destroy()
     })
 
-    it("persists to sessionStorage with the default prefix", () => {
+    it('persists to sessionStorage with the default prefix', () => {
       const cache = createCache({ storage: 'session', checkInterval: 0 })
       cache.set('k', 1)
       expect(sessionStorage.getItem('cache:k')).not.toBeNull()
@@ -531,7 +572,10 @@ describe('regressions', () => {
     it('does not write a result that settles after destroy()', async () => {
       const cache = createCache<number>({ checkInterval: 0 })
       let release!: (value: number) => void
-      const pending = cache.getOrSet('k', () => new Promise<number>((resolve) => (release = resolve)))
+      const pending = cache.getOrSet(
+        'k',
+        () => new Promise<number>((resolve) => (release = resolve))
+      )
       cache.destroy()
       release(1)
       await expect(pending).resolves.toBe(1)

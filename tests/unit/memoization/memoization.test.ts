@@ -193,10 +193,7 @@ describe('Memoization', () => {
         }))
       })
 
-      const result = await cache.getOrSetMany(
-        ['key1', 'key2', 'key3', 'key4'],
-        fetcher
-      )
+      const result = await cache.getOrSetMany(['key1', 'key2', 'key3', 'key4'], fetcher)
 
       expect(result.get('key1')).toBe('cached1')
       expect(result.get('key2')).toBe('cached2')

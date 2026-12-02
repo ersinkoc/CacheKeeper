@@ -46,9 +46,7 @@ export interface TieredPluginOptions {
  * Get: L1 miss → check L2 → promote to L1 → return
  * Set: Write to both L1 and L2
  */
-export function tieredPlugin<T = unknown>(
-  options: TieredPluginOptions
-): CachePlugin<T> {
+export function tieredPlugin<T = unknown>(options: TieredPluginOptions): CachePlugin<T> {
   // Create L2 cache (L1 is the main cache this plugin is attached to)
   const l2Cache = createCache<T>({
     strategy: 'lru',

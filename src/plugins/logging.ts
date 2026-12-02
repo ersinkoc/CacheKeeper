@@ -53,9 +53,7 @@ const LOG_LEVELS: Record<LogLevel, number> = {
 /**
  * Creates a logging plugin for cache debugging
  */
-export function loggingPlugin<T = unknown>(
-  options: LoggingPluginOptions = {}
-): CachePlugin<T> {
+export function loggingPlugin<T = unknown>(options: LoggingPluginOptions = {}): CachePlugin<T> {
   const logger = options.logger ?? console
   const minLevel = LOG_LEVELS[options.level ?? 'info']
   const prefix = options.prefix ?? '[Cache]'

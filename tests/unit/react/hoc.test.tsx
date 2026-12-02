@@ -86,7 +86,9 @@ describe('withCache HOC', () => {
 
   it('should fallback to Component when name is empty', () => {
     // Create a truly anonymous component
-    const component = function({ cache: _ }: WithCacheProps) { return <div>Test</div> }
+    const component = function ({ cache: _ }: WithCacheProps) {
+      return <div>Test</div>
+    }
     Object.defineProperty(component, 'displayName', { value: undefined })
     Object.defineProperty(component, 'name', { value: '' })
 

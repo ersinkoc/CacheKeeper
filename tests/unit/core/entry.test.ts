@@ -1,5 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { createEntry, updateEntry, touchEntry, accessEntry, cloneEntry } from '../../../src/core/entry'
+import {
+  createEntry,
+  updateEntry,
+  touchEntry,
+  accessEntry,
+  cloneEntry,
+} from '../../../src/core/entry'
 
 describe('Entry Operations', () => {
   beforeEach(() => {
