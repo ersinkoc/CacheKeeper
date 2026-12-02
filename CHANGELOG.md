@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-02
+
 ### Fixed
 
 - A TTL of `0` (or less) means "no expiry" everywhere. `setTTL(key, 0)` expired the entry at once
