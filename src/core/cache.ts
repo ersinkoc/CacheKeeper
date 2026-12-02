@@ -27,7 +27,7 @@ import { createEntry, updateEntry, accessEntry, touchEntry, cloneEntry } from '.
 import { StatsTracker } from './stats'
 import { TagIndex } from './tags'
 import { CacheNamespaceImpl } from './namespace'
-import { isExpired, now, getRemainingTTL, getExpirationDate } from '../utils/time'
+import { isExpired, now, getRemainingTTL, getExpirationDate, calculateExpiresAt } from '../utils/time'
 import { isValidKey, generateKeyFromArgs } from '../utils/key'
 import { defaultSerializer, serializeEntry, deserializeEntry } from '../utils/serialize'
 import { estimateSize } from '../utils/size'
@@ -435,13 +435,15 @@ export class Cache<T = unknown> implements CacheInstance<T> {
   }
 
   setTTL(key: string, ttl: number): boolean {
-    const entry = this._entries.get(key)
+    this.ensureNotDestroyed()
+    const entry = this.liveEntry(key)
     if (!entry) return false
 
+    // Same meaning as set(): a ttl of 0 (or less) means no expiry
     const updatedEntry: CacheEntry<T> = {
       ...entry,
       ttl,
-      expiresAt: now() + ttl,
+      expiresAt: calculateExpiresAt(ttl),
     }
     this._entries.set(key, updatedEntry)
     this.persist(updatedEntry)
@@ -449,7 +451,8 @@ export class Cache<T = unknown> implements CacheInstance<T> {
   }
 
   touch(key: string): boolean {
-    const entry = this._entries.get(key)
+    this.ensureNotDestroyed()
+    const entry = this.liveEntry(key)
     if (!entry) return false
 
     const updatedEntry = touchEntry(entry)
@@ -460,7 +463,18 @@ export class Cache<T = unknown> implements CacheInstance<T> {
   }
 
   expire(key: string): boolean {
+    this.ensureNotDestroyed()
     return this.deleteInternal(key, 'expire')
+  }
+
+  /** The entry for `key`, or undefined (and removed) when it has already expired. */
+  private liveEntry(key: string): CacheEntry<T> | undefined {
+    const entry = this._entries.get(key)
+    if (entry && isExpired(entry.expiresAt)) {
+      this.deleteInternal(key, 'expire')
+      return undefined
+    }
+    return entry
   }
 
   getExpiration(key: string): Date | null {
@@ -485,6 +499,7 @@ export class Cache<T = unknown> implements CacheInstance<T> {
   }
 
   clearNamespace(name: string): number {
+    this.ensureNotDestroyed()
     const prefix = `${name}:`
     const keysToDelete = this.keys().filter((key) => key.startsWith(prefix))
     return this.deleteMany(keysToDelete)
@@ -510,6 +525,7 @@ export class Cache<T = unknown> implements CacheInstance<T> {
   }
 
   addTags(key: string, tags: string[]): boolean {
+    this.ensureNotDestroyed()
     const entry = this._entries.get(key)
     if (!entry) return false
 
@@ -520,6 +536,7 @@ export class Cache<T = unknown> implements CacheInstance<T> {
   }
 
   removeTags(key: string, tags: string[]): boolean {
+    this.ensureNotDestroyed()
     const entry = this._entries.get(key)
     if (!entry) return false
 
@@ -532,6 +549,7 @@ export class Cache<T = unknown> implements CacheInstance<T> {
   invalidateByTag(tag: string): number
   invalidateByTag(tags: string[]): number
   invalidateByTag(tagOrTags: string | string[]): number {
+    this.ensureNotDestroyed()
     const tags = Array.isArray(tagOrTags) ? tagOrTags : [tagOrTags]
     const keys = this.tagIndex.getKeysByAnyTag(tags)
     return keys.reduce((count, key) => {
@@ -698,6 +716,7 @@ export class Cache<T = unknown> implements CacheInstance<T> {
   }
 
   deleteMany(keys: string[]): number {
+    this.ensureNotDestroyed()
     let count = 0
     for (const key of keys) {
       if (this.deleteInternal(key, 'manual')) {
@@ -830,6 +849,7 @@ export class Cache<T = unknown> implements CacheInstance<T> {
   // ===== MAINTENANCE =====
 
   prune(): number {
+    this.ensureNotDestroyed()
     const currentTime = now()
     let count = 0
 
@@ -847,6 +867,7 @@ export class Cache<T = unknown> implements CacheInstance<T> {
   }
 
   resize(newMaxSize: number): number {
+    this.ensureNotDestroyed()
     if (newMaxSize < 1) {
       throw new Error('maxSize must be at least 1')
     }
@@ -867,6 +888,28 @@ export class Cache<T = unknown> implements CacheInstance<T> {
       const entry = this._entries.get(key)
       if (entry) {
         this.evictEntry(key, entry, strategy)
+        evicted++
+      }
+    }
+
+    return evicted
+  }
+
+  /**
+   * Evicts least recently used entries until the cache fits in maxMemory.
+   */
+  private trimToMaxMemory(): number {
+    const maxMemory = this._maxMemory
+    if (!maxMemory) return 0
+
+    let evicted = 0
+    let usage = this.memoryUsage
+    for (const key of Array.from(this.recency)) {
+      if (usage <= maxMemory) break
+      const entry = this._entries.get(key)
+      if (entry) {
+        this.evictEntry(key, entry, 'memory')
+        usage -= entry.size
         evicted++
       }
     }
@@ -996,7 +1039,10 @@ export class Cache<T = unknown> implements CacheInstance<T> {
       this.hydrating = false
       this.hydrationCleared = false
       this.hydrationTouched.clear()
-      if (!this.destroyed) this.trimToMaxSize()
+      if (!this.destroyed) {
+        this.trimToMaxSize()
+        this.trimToMaxMemory()
+      }
     }
 
     let keys: string[] | Promise<string[]>
@@ -1021,6 +1067,7 @@ export class Cache<T = unknown> implements CacheInstance<T> {
       this.hydration = pending.then(finish, finish)
     } else {
       this.trimToMaxSize()
+      this.trimToMaxMemory()
     }
   }
 
@@ -1153,8 +1200,9 @@ export class Cache<T = unknown> implements CacheInstance<T> {
     const byAccess = this.entriesByRecency().sort((a, b) => a.accessedAt - b.accessedAt)
     this.recency = new Set(byAccess.map((entry) => entry.key))
 
-    // Respect maxSize like hydration does: the least recently used entries go first
+    // Respect maxSize and maxMemory like hydration does: the least recently used entries go first
     this.trimToMaxSize()
+    this.trimToMaxMemory()
 
     for (const entry of this._entries.values()) this.persist(entry)
   }

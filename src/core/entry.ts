@@ -94,8 +94,9 @@ export function updateEntry<T>(
 export function touchEntry<T>(entry: CacheEntry<T>): CacheEntry<T> {
   const currentTime = now()
 
-  // Refresh TTL if it exists
-  const expiresAt = entry.ttl ? currentTime + entry.ttl : entry.expiresAt
+  // Refresh TTL if it exists (a ttl of 0 or less means no expiry, as in set())
+  const expiresAt =
+    entry.ttl !== undefined && entry.ttl > 0 ? currentTime + entry.ttl : entry.expiresAt
 
   // Refresh stale time if it was set
   const staleWindow =

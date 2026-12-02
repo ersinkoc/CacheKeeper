@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A TTL of `0` (or less) means "no expiry" everywhere. `setTTL(key, 0)` expired the entry at once
+  although `set(key, value, { ttl: 0 })` never expires, and `touch()` expired an entry stored with
+  a negative `ttl`.
+- `setTTL()` and `touch()` brought back an entry that had already expired but was not pruned yet;
+  they now remove it (with an `expire` event) and return `false`.
+- `restore()` and loading entries from storage ignored `maxMemory`; the least recently used entries
+  are now evicted until the cache fits, as they already were for `maxSize`.
+- After `destroy()`, `setTTL()`, `touch()`, `expire()`, `addTags()`, `removeTags()`,
+  `invalidateByTag()`, `deleteMany()`, `clearNamespace()`, `prune()` and `resize()` silently ran on
+  the released instance; they now throw `Cache has been destroyed`, like `get()`, `set()` and
+  `delete()`.
+
 ## [1.2.1] - 2026-12-02
 
 ### Fixed

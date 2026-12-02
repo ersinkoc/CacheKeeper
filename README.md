@@ -267,7 +267,7 @@ const cache = createCache({
   strategy: 'lru',     // 'lru' | 'lfu' | 'fifo' | 'ttl' | 'swr' | CustomStrategy
   maxSize: 1000,       // Maximum number of entries
   maxMemory: 50 * 1024 * 1024, // Max memory in bytes
-  ttl: 300000,         // Default TTL in ms
+  ttl: 300000,         // Default TTL in ms (0 = no expiry)
   checkInterval: 60000, // Expiration check interval
   storage: 'memory',   // 'memory' | 'local' | 'session' | StorageAdapter
   storageKey: 'cache', // Prefix for storage keys ('cache:' by default)
@@ -286,7 +286,7 @@ const cache = createCache({
 | `delete(key)` | Delete a key |
 | `clear()` | Clear all entries |
 | `getTTL(key)` | Get remaining TTL |
-| `setTTL(key, ttl)` | Update TTL |
+| `setTTL(key, ttl)` | Update TTL (`0` = no expiry, as in `set()`) |
 | `touch(key)` | Refresh TTL |
 | `namespace(name)` | Get/create namespace |
 | `invalidateByTag(tag)` | Invalidate by tag |
@@ -296,7 +296,7 @@ const cache = createCache({
 | `dump()` | Export cache state |
 | `restore(dump)` | Import cache state |
 | `ready()` | Resolves once persisted entries are loaded |
-| `destroy()` | Stop timers and release the instance |
+| `destroy()` | Stop timers and release the instance (later `get`, `set`, `setTTL`, `touch`, ... calls throw) |
 
 ## TypeScript Support
 
