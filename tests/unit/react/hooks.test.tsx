@@ -40,6 +40,34 @@ describe('React Hooks', () => {
   })
 
   describe('useCachedValue', () => {
+    it('fetches the new key and ignores a late result for the previous key', async () => {
+      const settle = new Map<string, (value: string) => void>()
+      const fetcherFor = (k: string) =>
+        vi.fn(() => new Promise<string>((resolve) => settle.set(k, resolve)))
+      const fetchers = { a: fetcherFor('a'), b: fetcherFor('b') }
+
+      const { result, rerender } = renderHook(
+        ({ k }: { k: 'a' | 'b' }) => useCachedValue<string>(k, { fetcher: fetchers[k] }),
+        { wrapper, initialProps: { k: 'a' as 'a' | 'b' } }
+      )
+
+      // The key changes while the fetch for 'a' is still running
+      rerender({ k: 'b' })
+      expect(fetchers.b).toHaveBeenCalledTimes(1)
+
+      await act(async () => {
+        settle.get('a')!('A')
+      })
+      expect(result.current.data).toBeUndefined()
+      expect(cache.get('a')).toBe('A')
+
+      await act(async () => {
+        settle.get('b')!('B')
+      })
+      expect(result.current.data).toBe('B')
+      expect(result.current.isFetching).toBe(false)
+    })
+
     it('should return cached value', () => {
       cache.set('key1', 'cached value')
 
@@ -174,6 +202,34 @@ describe('React Hooks', () => {
   })
 
   describe('useCachedQuery', () => {
+    it('fetches the new key and ignores a late result for the previous key', async () => {
+      const settle = new Map<string, (value: string) => void>()
+      const fetcherFor = (k: string) =>
+        vi.fn(() => new Promise<string>((resolve) => settle.set(k, resolve)))
+      const fetchers = { a: fetcherFor('a'), b: fetcherFor('b') }
+
+      const { result, rerender } = renderHook(
+        ({ k }: { k: 'a' | 'b' }) => useCachedQuery<string>(k, fetchers[k]),
+        { wrapper, initialProps: { k: 'a' as 'a' | 'b' } }
+      )
+
+      // The key changes while the fetch for 'a' is still running
+      rerender({ k: 'b' })
+      expect(fetchers.b).toHaveBeenCalledTimes(1)
+
+      await act(async () => {
+        settle.get('a')!('A')
+      })
+      expect(result.current.data).toBeUndefined()
+      expect(cache.get('a')).toBe('A')
+
+      await act(async () => {
+        settle.get('b')!('B')
+      })
+      expect(result.current.data).toBe('B')
+      expect(result.current.isLoading).toBe(false)
+    })
+
     it('should fetch data on mount', async () => {
       const fetcher = vi.fn().mockResolvedValue('fetched')
 

@@ -753,6 +753,32 @@ describe('Storage Adapters', () => {
         vi.mocked(indexedDB.open).mockRestore()
       })
 
+      it('opens the database again after a failed open', async () => {
+        const retryStorage = new IndexedDBStorage({
+          dbName: 'retry-open-db',
+          storeName: 'retry-store',
+        })
+        const realOpen = indexedDB.open.bind(indexedDB)
+        vi.spyOn(indexedDB, 'open').mockImplementationOnce(() => {
+          const request = {
+            error: new Error('Transient open error'),
+            onerror: null as ((event: Event) => void) | null,
+            onsuccess: null as ((event: Event) => void) | null,
+            onupgradeneeded: null as ((event: Event) => void) | null,
+          } as unknown as IDBOpenDBRequest
+          queueMicrotask(() => request.onerror?.(new Event('error')))
+          return request
+        })
+        vi.mocked(indexedDB.open).mockImplementation(realOpen)
+
+        await expect(retryStorage.get('key1')).rejects.toThrow('Transient open error')
+        await retryStorage.set('key1', 'value1')
+        expect(await retryStorage.get('key1')).toBe('value1')
+
+        vi.mocked(indexedDB.open).mockRestore()
+        await retryStorage.deleteDatabase()
+      })
+
       it('should return empty array for keys when db is null', async () => {
         // Create fresh storage
         const freshStorage = new IndexedDBStorage({

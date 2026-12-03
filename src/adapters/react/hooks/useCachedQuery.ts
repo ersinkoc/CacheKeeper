@@ -65,8 +65,12 @@ export function useCachedQuery<T>(
   }))
 
   const mountedRef = useRef(true)
-  const lastFetchRef = useRef(0)
-  const fetchingRef = useRef(false)
+  const lastFetchRef = useRef({ key, at: 0 })
+  // Key of the fetch in progress: a fetch for a previous key must not block
+  // or publish into the current one.
+  const fetchingRef = useRef<string | null>(null)
+  const keyRef = useRef(key)
+  keyRef.current = key
 
   // Inline fetchers and callbacks are new on every render. Keep the latest ones
   // in refs so they do not restart the effects below (which would re-render
@@ -81,18 +85,18 @@ export function useCachedQuery<T>(
   const revalidate = useCallback(async () => {
     const now = Date.now()
 
-    // Deduping: don't fetch if we just fetched
-    if (now - lastFetchRef.current < dedupingInterval) {
+    // Deduping: don't fetch if we just fetched this key
+    if (lastFetchRef.current.key === key && now - lastFetchRef.current.at < dedupingInterval) {
       return
     }
 
-    // Don't fetch if already fetching
-    if (fetchingRef.current) {
+    // Don't fetch if already fetching this key
+    if (fetchingRef.current === key) {
       return
     }
 
-    fetchingRef.current = true
-    lastFetchRef.current = now
+    fetchingRef.current = key
+    lastFetchRef.current = { key, at: now }
 
     setState((s) => ({
       ...s,
@@ -110,6 +114,8 @@ export function useCachedQuery<T>(
         stale: staleTime,
       })
 
+      if (keyRef.current !== key) return
+
       setState({
         data: result,
         error: null,
@@ -119,7 +125,7 @@ export function useCachedQuery<T>(
 
       onSuccessRef.current?.(result)
     } catch (err) {
-      if (!mountedRef.current) return
+      if (!mountedRef.current || keyRef.current !== key) return
 
       const error = err instanceof Error ? err : new Error(String(err))
 
@@ -132,7 +138,7 @@ export function useCachedQuery<T>(
 
       onErrorRef.current?.(error)
     } finally {
-      fetchingRef.current = false
+      if (fetchingRef.current === key) fetchingRef.current = null
     }
   }, [cache, key, ttl, staleTime, dedupingInterval])
 

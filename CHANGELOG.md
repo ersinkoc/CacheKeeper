@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `useCachedQuery()` and `useCachedValue()`: when the `key` changed while the fetch for the previous key was still running, the new key was never fetched (the "already fetching" guard and, for `useCachedQuery`, the deduping window were shared across keys) and the late result or error for the old key was shown as the new key's data. Fetching and deduping are now tracked per key, and a result for a key that is no longer current is only stored in the cache under its own key.
+- `IndexedDBStorage`: a failed database open was cached, so every later `get`/`set`/`delete`/`keys` call rejected with the same error for the life of the adapter. The next call now opens the database again.
+
 ## [1.3.1] - 2026-12-02
 
 ### Fixed

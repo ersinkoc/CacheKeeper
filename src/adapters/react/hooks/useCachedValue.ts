@@ -59,7 +59,11 @@ export function useCachedValue<T>(
   }))
 
   const mountedRef = useRef(true)
-  const fetchingRef = useRef(false)
+  // Key of the fetch in progress: a fetch for a previous key must not block
+  // or publish into the current one.
+  const fetchingRef = useRef<string | null>(null)
+  const keyRef = useRef(key)
+  keyRef.current = key
 
   // Inline fetchers, callbacks and `tags` arrays are new on every render. Keep
   // the latest ones in refs so they do not restart the effects below (which
@@ -76,9 +80,9 @@ export function useCachedValue<T>(
 
   const fetchData = useCallback(async () => {
     const currentFetcher = fetcherRef.current
-    if (!currentFetcher || fetchingRef.current) return
+    if (!currentFetcher || fetchingRef.current === key) return
 
-    fetchingRef.current = true
+    fetchingRef.current = key
 
     setState((s) => ({
       ...s,
@@ -97,6 +101,8 @@ export function useCachedValue<T>(
         stale: staleTime,
       })
 
+      if (keyRef.current !== key) return
+
       setState({
         data: result,
         isLoading: false,
@@ -106,7 +112,7 @@ export function useCachedValue<T>(
 
       onSuccessRef.current?.(result)
     } catch (err) {
-      if (!mountedRef.current) return
+      if (!mountedRef.current || keyRef.current !== key) return
 
       const error = err instanceof Error ? err : new Error(String(err))
 
@@ -119,7 +125,7 @@ export function useCachedValue<T>(
 
       onErrorRef.current?.(error)
     } finally {
-      fetchingRef.current = false
+      if (fetchingRef.current === key) fetchingRef.current = null
     }
   }, [cache, key, ttl, staleTime, tagsKey])
 

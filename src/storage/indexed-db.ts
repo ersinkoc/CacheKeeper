@@ -29,7 +29,12 @@ export class IndexedDBStorage implements StorageAdapter {
     if (this.db) return
 
     if (!this.initPromise) {
-      this.initPromise = this.init()
+      // A failed open is not cached: the next call tries again
+      const pending = this.init().catch((error: unknown) => {
+        if (this.initPromise === pending) this.initPromise = null
+        throw error
+      })
+      this.initPromise = pending
     }
 
     await this.initPromise
