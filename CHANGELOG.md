@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.2] - 2026-12-03
+
 ### Fixed
 
 - `useCachedQuery()` and `useCachedValue()`: when the `key` changed while the fetch for the previous key was still running, the new key was never fetched (the "already fetching" guard and, for `useCachedQuery`, the deduping window were shared across keys) and the late result or error for the old key was shown as the new key's data. Fetching and deduping are now tracked per key, and a result for a key that is no longer current is only stored in the cache under its own key.
