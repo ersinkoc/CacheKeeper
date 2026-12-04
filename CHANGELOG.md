@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.3] - 2026-12-04
+
 ### Fixed
 
 - `tieredPlugin()`: `clear()` emptied only L1, so every cleared key was served again from L2 on the next `get()`; L2 is now cleared too (`destroy()` still keeps persisted L2 entries). A value promoted from L2 back into L1 also lost its tags, so `invalidateByTag()` and `getKeysByTag()` no longer found it; promoted entries now keep their tags.
