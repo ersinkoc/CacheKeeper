@@ -63,6 +63,9 @@ export function tieredPlugin<T = unknown>(options: TieredPluginOptions): CachePl
 
     onInit(cache: CacheInstance<T>): void {
       mainCache = cache
+      // clear() removes entries without per-key delete hooks: empty L2 too,
+      // or every cleared value would be served again from L2
+      cache.on('clear', () => l2Cache.clear())
     },
 
     onDestroy(_cache: CacheInstance<T>): void {
@@ -79,9 +82,10 @@ export function tieredPlugin<T = unknown>(options: TieredPluginOptions): CachePl
       // L1 miss - check L2
       const l2Value = l2Cache.get(key)
       if (l2Value !== undefined && mainCache) {
-        // Promote to L1
+        // Promote to L1, keeping the tags so invalidateByTag() still reaches it
         mainCache.set(key, l2Value, {
           ttl: options.l1.ttl,
+          tags: l2Cache.getEntry(key)?.tags.slice(),
         })
         return l2Value
       }

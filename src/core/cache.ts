@@ -59,6 +59,17 @@ function isAsyncFunction(fn: unknown): boolean {
 }
 
 /**
+ * Rejects a maxSize that cannot bound the cache: NaN never compares as full
+ * (unbounded cache) and 0 or less still keeps one entry.
+ */
+function validMaxSize(maxSize: number): number {
+  if (!(maxSize >= 1)) {
+    throw new Error('maxSize must be at least 1')
+  }
+  return maxSize
+}
+
+/**
  * Resolves the `storage` option to a persistence adapter.
  * Memory caches (the default) need no adapter: the entries map is the store.
  */
@@ -142,7 +153,7 @@ export class Cache<T = unknown> implements CacheInstance<T> {
 
   constructor(private config: CacheConfig<T> = {}) {
     // Initialize configuration
-    this._maxSize = config.maxSize ?? DEFAULT_MAX_SIZE
+    this._maxSize = validMaxSize(config.maxSize ?? DEFAULT_MAX_SIZE)
     this._maxMemory = config.maxMemory
     // `revalidateTime` is the documented SWR name for the hard expiry.
     this._defaultTTL = config.ttl ?? config.revalidateTime
@@ -891,11 +902,7 @@ export class Cache<T = unknown> implements CacheInstance<T> {
 
   resize(newMaxSize: number): number {
     this.ensureNotDestroyed()
-    if (newMaxSize < 1) {
-      throw new Error('maxSize must be at least 1')
-    }
-
-    this._maxSize = newMaxSize
+    this._maxSize = validMaxSize(newMaxSize)
     return this.trimToMaxSize()
   }
 
