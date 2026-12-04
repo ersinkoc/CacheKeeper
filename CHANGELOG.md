@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `tieredPlugin()`: `clear()` emptied only L1, so every cleared key was served again from L2 on the next `get()`; L2 is now cleared too (`destroy()` still keeps persisted L2 entries). A value promoted from L2 back into L1 also lost its tags, so `invalidateByTag()` and `getKeysByTag()` no longer found it; promoted entries now keep their tags.
 - `createCache()` accepted a `maxSize` of `NaN`, `0` or a negative number: `NaN` made the cache unbounded and `0`/negative still kept one entry. `resize(NaN)` was accepted too and evicted every entry. Both now throw `maxSize must be at least 1`, as `resize(0)` already did.
+- `createCache({ checkInterval })` passed the value straight to `setInterval`, which runs delays above 2^31 - 1 ms (about 24.8 days, e.g. `Infinity` or 30 days) and `NaN` about every millisecond, so background pruning spun on the CPU. Longer intervals are now capped at 2^31 - 1 ms, and `NaN` or a negative interval throws `checkInterval must be a number of milliseconds >= 0 (0 disables pruning)`.
 
 ## [1.3.2] - 2026-12-03
 

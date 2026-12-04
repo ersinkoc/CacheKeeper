@@ -69,6 +69,21 @@ function validMaxSize(maxSize: number): number {
   return maxSize
 }
 
+/** Longest delay timers support (2^31 - 1 ms, ~24.8 days); longer ones fire after ~1 ms */
+const MAX_TIMER_DELAY = 2_147_483_647
+
+/**
+ * `checkInterval` is passed to setInterval, which runs NaN and delays above
+ * 2^31 - 1 ms (Infinity included) every ~1 ms: reject NaN / negative values and
+ * cap long intervals (Infinity: prune about every 24.8 days).
+ */
+function validCheckInterval(checkInterval: number): number {
+  if (!(checkInterval >= 0)) {
+    throw new Error('checkInterval must be a number of milliseconds >= 0 (0 disables pruning)')
+  }
+  return Math.min(checkInterval, MAX_TIMER_DELAY)
+}
+
 /**
  * Resolves the `storage` option to a persistence adapter.
  * Memory caches (the default) need no adapter: the entries map is the store.
@@ -158,7 +173,7 @@ export class Cache<T = unknown> implements CacheInstance<T> {
     // `revalidateTime` is the documented SWR name for the hard expiry.
     this._defaultTTL = config.ttl ?? config.revalidateTime
     this._defaultStaleTime = config.staleTime
-    this._checkInterval = config.checkInterval ?? DEFAULT_CHECK_INTERVAL
+    this._checkInterval = validCheckInterval(config.checkInterval ?? DEFAULT_CHECK_INTERVAL)
 
     // Initialize strategy
     this.strategy = createStrategy<T>(config.strategy)

@@ -2,7 +2,7 @@
  * Regression tests for defects fixed after 1.3.2.
  * Each block reproduces a bug that existed in 1.3.2.
  */
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { createCache } from '../../src/core/cache'
 import { tieredPlugin } from '../../src/plugins/tiered'
 
@@ -56,6 +56,39 @@ describe('regressions (1.3.2)', () => {
       expect(() => cache.resize(NaN)).toThrow('maxSize must be at least 1')
       expect(cache.size).toBe(2)
       cache.destroy()
+    })
+  })
+
+  describe('checkInterval outside the timer range', () => {
+    const prunesIn = (checkInterval: number, ms: number) => {
+      vi.useFakeTimers()
+      try {
+        const cache = createCache<number>({ checkInterval, ttl: 1000 })
+        const prune = vi.spyOn(cache, 'prune')
+        vi.advanceTimersByTime(ms)
+        cache.destroy()
+        return prune.mock.calls.length
+      } finally {
+        vi.useRealTimers()
+      }
+    }
+
+    it('an interval above 2^31 - 1 ms no longer prunes every millisecond', () => {
+      expect(prunesIn(30 * 24 * 3600 * 1000, 1000)).toBe(0)
+      expect(prunesIn(Infinity, 1000)).toBe(0)
+    })
+
+    it('such an interval is capped at the longest timer delay', () => {
+      expect(prunesIn(Infinity, 2_147_483_647)).toBe(1)
+    })
+
+    it('NaN and negative intervals are rejected, 0 still disables pruning', () => {
+      expect(() => createCache({ checkInterval: Number.NaN })).toThrow(
+        'checkInterval must be a number of milliseconds >= 0 (0 disables pruning)'
+      )
+      expect(() => createCache({ checkInterval: -1 })).toThrow('checkInterval must be')
+      expect(prunesIn(0, 10_000)).toBe(0)
+      expect(prunesIn(60_000, 60_000)).toBe(1)
     })
   })
 })
