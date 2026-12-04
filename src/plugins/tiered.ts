@@ -66,6 +66,21 @@ export function tieredPlugin<T = unknown>(options: TieredPluginOptions): CachePl
       // clear() removes entries without per-key delete hooks: empty L2 too,
       // or every cleared value would be served again from L2
       cache.on('clear', () => l2Cache.clear())
+
+      // invalidateByTag() only sees L1's tag index: also remove matching entries
+      // that live only in L2 (evicted from L1, or persisted by an earlier session).
+      // L2 keeps each entry's tags, also in persistent storage.
+      const invalidateL1 = cache.invalidateByTag.bind(cache) as (tags: string | string[]) => number
+      cache.invalidateByTag = (tagOrTags: string | string[]): number => {
+        let count = invalidateL1(tagOrTags)
+        const tags = Array.isArray(tagOrTags) ? tagOrTags : [tagOrTags]
+        const l2Keys = new Set(tags.flatMap((tag) => l2Cache.getKeysByTag(tag)))
+        for (const key of l2Keys) {
+          // A key still in L1 kept its entry (a plugin vetoed the delete)
+          if (!cache.has(key) && l2Cache.delete(key)) count++
+        }
+        return count
+      }
     },
 
     onDestroy(_cache: CacheInstance<T>): void {
