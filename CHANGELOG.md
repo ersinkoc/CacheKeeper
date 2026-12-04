@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `destroy()`: a plugin whose `onDestroy` threw aborted the cleanup halfway: later plugins' `onDestroy` (e.g. the tiered plugin's L2 cache) never ran, entries and event listeners stayed in place, and because the instance was already marked destroyed, calling `destroy()` again did nothing. All plugins' `onDestroy` now run and the instance is fully released; the first error is then rethrown (later ones are logged).
+- An `async` event handler (`on()` / `once()`, or the `onHit` / `onSet` / ... options) that rejected caused an unhandled promise rejection (which crashes Node by default). It is now logged like a handler that throws (`[cachekeeper] Error in event handler for "<event>":`).
+- `getOrSet()`: a failing background revalidation of a stale entry was silently discarded. The stale value is still kept, and the error is now logged with `console.error`.
+- Tiered plugin: `addTags()` / `removeTags()` on an entry that lives only in L2 (evicted from L1, or persisted by an earlier session) returned `false` and changed nothing, so a later `invalidateByTag()` with the new tag missed the entry and `get()` kept serving it. The L2 copy is now updated and the call returns `true`.
+
 ## [1.3.4] - 2026-12-04
 
 ### Fixed

@@ -85,17 +85,18 @@ export function tieredPlugin<T = unknown>(options: TieredPluginOptions): CachePl
       // addTags()/removeTags() change only L1's entry: apply the change to the L2 copy
       // too (and so to L2 storage), or L2 keeps the old tags and invalidateByTag()
       // matches them once the entry is only in L2.
+      // An entry that lives only in L2 (get() would promote it) is changed there.
       const addTagsL1 = cache.addTags.bind(cache)
       cache.addTags = (key: string, tags: string[]): boolean => {
         const changed = addTagsL1(key, tags)
-        if (changed) l2Cache.addTags(key, tags)
-        return changed
+        const changedL2 = l2Cache.addTags(key, tags)
+        return changed || changedL2
       }
       const removeTagsL1 = cache.removeTags.bind(cache)
       cache.removeTags = (key: string, tags: string[]): boolean => {
         const changed = removeTagsL1(key, tags)
-        if (changed) l2Cache.removeTags(key, tags)
-        return changed
+        const changedL2 = l2Cache.removeTags(key, tags)
+        return changed || changedL2
       }
     },
 

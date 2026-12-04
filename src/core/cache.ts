@@ -643,11 +643,15 @@ export class Cache<T = unknown> implements CacheInstance<T> {
           try {
             const pending = this.runFactory(key, factory, options)
             if (isPromiseLike(pending)) {
-              // The stale value is served; a failed revalidation leaves it in place
-              Promise.resolve(pending).catch(() => undefined)
+              // The stale value is served; a failed revalidation leaves it in
+              // place and is logged (nobody awaits it)
+              Promise.resolve(pending).catch((error: unknown) =>
+                reportRevalidationError(key, error)
+              )
             }
-          } catch {
+          } catch (error) {
             // Same as above for synchronous factories
+            reportRevalidationError(key, error)
           }
         }
         // An async factory's caller always gets a promise, hit or miss
@@ -1268,7 +1272,20 @@ export class Cache<T = unknown> implements CacheInstance<T> {
 
     this.destroyed = true
     this.stopExpirationChecker()
-    this.plugins.forEach((p) => p.onDestroy?.(this))
+    // A throwing onDestroy does not stop the other plugins or the cleanup
+    // below; the first error is rethrown at the end, later ones are logged
+    const errors: unknown[] = []
+    for (const plugin of this.plugins) {
+      try {
+        const result: unknown = plugin.onDestroy?.(this)
+        if (isPromiseLike(result)) {
+          Promise.resolve(result).catch((error: unknown) => reportPluginError(plugin.name, error))
+        }
+      } catch (error) {
+        if (errors.length > 0) reportPluginError(plugin.name, error)
+        errors.push(error)
+      }
+    }
     // Persisted entries are kept: destroy() only releases this instance
     this._entries.clear()
     this.recency.clear()
@@ -1277,6 +1294,7 @@ export class Cache<T = unknown> implements CacheInstance<T> {
     this.tagIndex.clear()
     this.namespaceRegistry.clear()
     this.emitter.removeAllListeners()
+    if (errors.length > 0) throw errors[0]
   }
 
   // ===== INTERNAL =====
@@ -1307,6 +1325,14 @@ export class Cache<T = unknown> implements CacheInstance<T> {
       },
     }
   }
+}
+
+function reportRevalidationError(key: string, error: unknown): void {
+  console.error(`[cachekeeper] Background revalidation of "${key}" failed:`, error)
+}
+
+function reportPluginError(name: string, error: unknown): void {
+  console.error(`[cachekeeper] Error in plugin "${name}" onDestroy:`, error)
 }
 
 /**

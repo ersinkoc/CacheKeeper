@@ -209,7 +209,7 @@ const value = cache.get('key')`}
             <li>Every <code>set()</code> is written to L1 and L2; deletes also remove the L2 copy, evictions from L1 do not</li>
             <li>An L1 miss is looked up in L2 and promoted to L1</li>
             <li><code>clear()</code> empties both tiers; <code>invalidateByTag()</code> also removes matching entries that are only in L2 (evicted from L1 or persisted earlier)</li>
-            <li><code>addTags()</code> and <code>removeTags()</code> update the L2 copy (and L2 storage) too</li>
+            <li><code>addTags()</code> and <code>removeTags()</code> update the L2 copy (and L2 storage) too, also for an entry that is only in L2</li>
           </ul>
         </div>
       </section>

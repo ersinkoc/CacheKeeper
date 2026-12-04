@@ -127,7 +127,14 @@ const data = await cache.getOrSet('api:data', fetchData)
 
 Concurrent `getOrSet` (and `memoize`) calls for the same key share a single
 in-flight factory call, and a stale entry triggers at most one background
-revalidation at a time.
+revalidation at a time. A failed background revalidation keeps the stale value
+and is logged with `console.error` (nobody awaits it).
+
+Errors thrown by your callbacks: a factory error rejects the `getOrSet()` call
+that waits for it; an event handler (`on()`, `onHit`, `onSet`, ...) that throws
+or rejects is logged with `console.error` and does not stop the other handlers;
+a throwing plugin `onDestroy` does not stop `destroy()` from releasing the
+instance, and the first such error is rethrown by `destroy()`.
 
 ## React Integration
 

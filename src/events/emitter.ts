@@ -39,7 +39,8 @@ export class EventEmitter<T = unknown> {
   once<E extends CacheEvent>(event: E, handler: (payload: CacheEventMap<T>[E]) => void): void {
     const wrapper = (payload: CacheEventMap<T>[E]) => {
       this.off(event, wrapper)
-      handler(payload)
+      // Returned so emit() can report an async handler's rejection
+      return handler(payload)
     }
     this.on(event, wrapper)
   }
@@ -51,10 +52,16 @@ export class EventEmitter<T = unknown> {
     const handlers = this.listeners.get(event)
     if (handlers) {
       handlers.forEach((handler) => {
+        const report = (error: unknown) =>
+          console.error(`[cachekeeper] Error in event handler for "${event}":`, error)
         try {
-          handler(payload)
+          const result: unknown = handler(payload)
+          // An async handler's rejection is reported like a sync throw
+          if (result && typeof (result as PromiseLike<unknown>).then === 'function') {
+            ;(result as PromiseLike<unknown>).then(undefined, report)
+          }
         } catch (error) {
-          console.error(`Error in event handler for "${event}":`, error)
+          report(error)
         }
       })
     }
