@@ -49,4 +49,37 @@ describe('regressions (1.3.3)', () => {
       third.destroy()
     })
   })
+
+  describe('tieredPlugin: addTags() / removeTags() also update the L2 copy', () => {
+    afterEach(() => localStorage.clear())
+
+    it('after the entry was evicted from L1', () => {
+      const cache = tiered(1)
+      cache.set('a', 'A', { tags: ['old'] })
+      expect(cache.addTags('a', ['new'])).toBe(true)
+      expect(cache.removeTags('a', ['old'])).toBe(true)
+      cache.set('b', 'B') // evicts 'a' from L1, L2 keeps it
+      expect(cache.invalidateByTag('old')).toBe(0)
+      expect(cache.get('a')).toBe('A') // promoted back with the current tags
+      expect(cache.getTags('a')).toEqual(['new'])
+      expect(cache.invalidateByTag('new')).toBe(1)
+      expect(cache.get('a')).toBeUndefined()
+      expect(cache.addTags('missing', ['x'])).toBe(false)
+      cache.destroy()
+    })
+
+    it('in persisted L2 storage', () => {
+      const first = tiered(10, 'local')
+      first.set('p', 'P', { tags: ['old'] })
+      first.addTags('p', ['new'])
+      first.removeTags('p', ['old'])
+      first.destroy()
+
+      const second = tiered(10, 'local')
+      expect(second.invalidateByTag('old')).toBe(0)
+      expect(second.invalidateByTag('new')).toBe(1)
+      expect(second.get('p')).toBeUndefined()
+      second.destroy()
+    })
+  })
 })

@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `tieredPlugin()`: `invalidateByTag()` removed only entries that were in L1, so an entry that was only in L2 (evicted from L1, or saved to persistent L2 storage by an earlier session) survived the invalidation and was served again on the next `get()`. Matching L2 entries are now removed too, also from L2 storage, and counted in the returned number. L2 entries already stored their tags, so existing persisted data is matched without migration.
+- `tieredPlugin()`: `addTags()` and `removeTags()` changed only the L1 entry, so the L2 copy (also in persistent L2 storage) kept its old tags. Once the entry was only in L2 (evicted from L1, or in a later session), `invalidateByTag()` missed it for an added tag and removed it for a removed tag, and a `get()` that promoted it back to L1 restored the old tags. Tag changes are now applied to the L2 copy and its storage too. Entries persisted by earlier versions keep the tags they were saved with.
 
 ## [1.3.3] - 2026-12-04
 
